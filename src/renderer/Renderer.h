@@ -624,6 +624,9 @@ public:
 	virtual void SetTextureCompareMode(
 		TextureHandle hTexture,
 		TextureCompareMode_t::Enum compareMode) = 0;
+	virtual void SetTextureAnisoLevel(
+		TextureHandle hTexture,
+		uint32 anisoLevel) = 0;
 	virtual void SetSampler(
 		SamplerHandle hSampler,
 		uint32 slot,

@@ -129,6 +129,9 @@ public:
 	virtual void SetTextureCompareMode(
 		TextureHandle hTexture,
 		TextureCompareMode_t::Enum compareMode) GCMGL_OVERRIDE;
+	virtual void SetTextureAnisoLevel(
+		TextureHandle hTexture,
+		uint32 anisoLevel) GCMGL_OVERRIDE;
 	virtual void SetSampler(
 		SamplerHandle hSampler,
 		uint32 slot,
@@ -297,6 +300,7 @@ private:
 		uint32 m_MipCount;
 		uint32 m_ZFunc;
 		TextureFormat_t::Enum m_Format;
+		uint8 m_MaxAniso;
 		bool m_IsCubemap;
 		bool m_IsSwizzled;
 
@@ -308,6 +312,7 @@ private:
 			m_MipCount(1),
 			m_ZFunc(GCM_TEXTURE_ZFUNC_NEVER),
 			m_Format(TextureFormat_t::RGBA8),
+			m_MaxAniso(GCM_TEXTURE_MAX_ANISO_1),
 			m_IsCubemap(false),
 			m_IsSwizzled(false)
 		{

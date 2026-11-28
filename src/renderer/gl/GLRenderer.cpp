@@ -52,7 +52,8 @@ CGLRenderer::CGLRenderer() :
 	m_IsVSync(false),
 	m_MaxFrameLatency(s_DefaultMaxFrameLatency),
 	m_TargetHeight(0),
-	m_InstanceBufferIndex(0)
+	m_InstanceBufferIndex(0),
+	m_MaxAnisoLevel(1.0f)
 {
 	for (int32 i = 0; i < s_MaxInstanceStagingBuffers; i++)
 	{
@@ -104,6 +105,13 @@ bool CGLRenderer::Init(const RendererDesc_t& rendererDesc)
 	{
 		glfwMakeContextCurrent(m_pWindow);
 		glfwSwapInterval(rendererDesc.m_IsVSync ? 1 : 0);
+	}
+
+	// Anisotropy is an extension before GL 4.6, the query fails without it
+	glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &m_MaxAnisoLevel);
+	if (glGetError() != GL_NO_ERROR || m_MaxAnisoLevel < 1.0f)
+	{
+		m_MaxAnisoLevel = 1.0f;
 	}
 
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -1449,6 +1457,40 @@ void CGLRenderer::SetTextureCompareMode(
 	{
 		glTexParameteri(target, GL_TEXTURE_COMPARE_MODE, GL_NONE);
 	}
+	glBindTexture(target, 0);
+}
+
+void CGLRenderer::SetTextureAnisoLevel(
+	TextureHandle hTexture,
+	uint32 anisoLevel)
+{
+	int32 textureIndex = m_TextureResources.Find(hTexture);
+	if (textureIndex == m_TextureResources.InvalidIndex())
+	{
+		Warning("[CGLRenderer] Invalid texture handle: %d\n", hTexture);
+
+		return;
+	}
+
+	if (m_MaxAnisoLevel <= 1.0f)
+	{
+		return;
+	}
+
+	const TextureResource_t& textureResource = m_TextureResources.Element(
+		textureIndex);
+
+	uint32 target = textureResource.m_Target
+		? textureResource.m_Target
+		: GL_TEXTURE_2D;
+	glBindTexture(target, textureResource.m_hID);
+
+	float32 level = anisoLevel > 1 ? float32(anisoLevel) : 1.0f;
+	if (level > m_MaxAnisoLevel)
+	{
+		level = m_MaxAnisoLevel;
+	}
+	glTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY, level);
 	glBindTexture(target, 0);
 }
 

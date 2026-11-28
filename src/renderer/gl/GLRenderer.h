@@ -120,6 +120,9 @@ public:
 	virtual void SetTextureCompareMode(
 		TextureHandle hTexture,
 		TextureCompareMode_t::Enum compareMode) GCMGL_OVERRIDE;
+	virtual void SetTextureAnisoLevel(
+		TextureHandle hTexture,
+		uint32 anisoLevel) GCMGL_OVERRIDE;
 	virtual void SetSampler(
 		SamplerHandle hSampler,
 		uint32 slot,
@@ -271,6 +274,7 @@ private:
 	uint32 m_MaxFrameLatency;
 	uint32 m_TargetHeight;
 	int32 m_InstanceBufferIndex;
+	float32 m_MaxAnisoLevel;
 };
 
 #endif // GL_RENDERER_H
