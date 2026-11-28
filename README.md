@@ -246,6 +246,9 @@ gcmgl is a C++ graphics library targeting PlayStation 3 (GCM) and Linux (x86_64,
 - `void SetRenderTarget(RenderTargetHandle hRenderTarget, uint32 faceIndex = 0)`
 - `TextureHandle GetRenderTargetColorTexture(RenderTargetHandle hRenderTarget) const`
 - `TextureHandle GetRenderTargetDepthTexture(RenderTargetHandle hRenderTarget) const`
+- `bool BeginIntermediateTarget()`
+- `void EndIntermediateTarget()`
+- `TextureHandle GetIntermediateColorTexture() const`
 - `BufferHandle CreateVertexBuffer(const void* pData, uint64 size, BufferUsage_t::Enum usage)`
 - `BufferHandle CreateIndexBuffer(const void* pData, uint64 size, IndexFormat_t::Enum format, BufferUsage_t::Enum usage)`
 - `BufferHandle CreateConstantBuffer(uint64 size, BufferUsage_t::Enum usage)`
@@ -259,10 +262,11 @@ gcmgl is a C++ graphics library targeting PlayStation 3 (GCM) and Linux (x86_64,
 - `ShaderProgramHandle GetOrCreateShaderProgram(const CFixedString& shaderName)`
 - `void DestroyShaderProgram(ShaderProgramHandle hProgram)`
 - `void ClearShaderCache()`
-- `TextureHandle CreateTexture2D(uint32 width, uint32 height, TextureFormat_t::Enum format, const void* pData = GCMGL_NULL)`
+- `TextureHandle CreateTexture2D(uint32 width, uint32 height, TextureFormat_t::Enum format, const void* pData = GCMGL_NULL, bool generateMips = false)`
 - `TextureHandle CreateTextureCube(uint32 size, TextureFormat_t::Enum format, const void** ppFaces = GCMGL_NULL, uint32 mipCount = 1)`
 - `void SetTexture(TextureHandle hTexture, uint32 slot, ShaderStage_t stage, TextureWrapMode_t::Enum wrapMode = TextureWrapMode_t::Repeat)`
 - `void SetTextureCompareMode(TextureHandle hTexture, TextureCompareMode_t::Enum compareMode)`
+- `void SetTextureAnisoLevel(TextureHandle hTexture, uint32 anisoLevel)`
 - `void SetSampler(SamplerHandle hSampler, uint32 slot, ShaderStage_t stage)`
 - `void UpdateTexture(TextureHandle hTexture, const void* pData, uint32 mipLevel = 0)`
 - `void DestroyTexture(TextureHandle hTexture)`

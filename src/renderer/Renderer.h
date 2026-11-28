@@ -575,6 +575,10 @@ public:
 	virtual TextureHandle GetRenderTargetDepthTexture(
 		RenderTargetHandle hRenderTarget) const = 0;
 
+	virtual bool BeginIntermediateTarget() = 0;
+	virtual void EndIntermediateTarget() = 0;
+	virtual TextureHandle GetIntermediateColorTexture() const = 0;
+
 	virtual BufferHandle CreateVertexBuffer(
 		const void* pData,
 		uint64 size,
