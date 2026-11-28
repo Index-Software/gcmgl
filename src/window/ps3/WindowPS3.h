@@ -31,6 +31,11 @@ public:
 	virtual void GetFramebufferSize(
 		uint32& width,
 		uint32& height) const GCMGL_OVERRIDE;
+	virtual void SetVSync(bool isEnabled) GCMGL_OVERRIDE;
+	virtual void SetFullscreen(bool isFullscreen) GCMGL_OVERRIDE;
+	virtual bool IsFullscreen() const GCMGL_OVERRIDE;
+	virtual void WaitEvents(float64 timeoutSeconds) GCMGL_OVERRIDE;
+	virtual void RequestClose() GCMGL_OVERRIDE;
 private:
 	bool m_IsRunning;
 	uint32 m_Width;

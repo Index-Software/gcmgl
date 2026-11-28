@@ -31,8 +31,15 @@ public:
 	virtual void GetFramebufferSize(
 		uint32& width,
 		uint32& height) const GCMGL_OVERRIDE;
+	virtual void SetVSync(bool isEnabled) GCMGL_OVERRIDE;
+	virtual void SetFullscreen(bool isFullscreen) GCMGL_OVERRIDE;
+	virtual bool IsFullscreen() const GCMGL_OVERRIDE;
+	virtual void WaitEvents(float64 timeoutSeconds) GCMGL_OVERRIDE;
+	virtual void RequestClose() GCMGL_OVERRIDE;
 private:
 	GLFWwindow* m_pWindow;
+	int32 m_WindowedRect[4];
+	bool m_IsVSync;
 };
 
 void DestroyWindowInstance(IWindow* pWindow);

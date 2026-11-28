@@ -10,6 +10,7 @@
 #include "dbg.h"
 #include "utils/UtlMemory.h"
 #include <sys/process.h>
+#include <sys/systime.h>
 #include <sysutil/video.h>
 #include <io/pad.h>
 
@@ -84,6 +85,30 @@ void CWindowPS3::GetFramebufferSize(uint32& width, uint32& height) const
 {
 	width = m_Width;
 	height = m_Height;
+}
+
+void CWindowPS3::SetVSync(bool isEnabled)
+{
+}
+
+void CWindowPS3::SetFullscreen(bool isFullscreen)
+{
+}
+
+bool CWindowPS3::IsFullscreen() const
+{
+	return true;
+}
+
+void CWindowPS3::WaitEvents(float64 timeoutSeconds)
+{
+	sysUtilCheckCallback();
+	sysUsleep(static_cast<u32>(timeoutSeconds * 1000000.0));
+}
+
+void CWindowPS3::RequestClose()
+{
+	m_IsRunning = false;
 }
 
 void CWindowPS3::SysutilExitCallback(

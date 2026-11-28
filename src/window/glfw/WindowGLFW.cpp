@@ -11,8 +11,13 @@
 #include "utils/UtlMemory.h"
 
 CWindowGLFW::CWindowGLFW() :
-	m_pWindow(GCMGL_NULL)
+	m_pWindow(GCMGL_NULL),
+	m_IsVSync(true)
 {
+	m_WindowedRect[0] = 0;
+	m_WindowedRect[1] = 0;
+	m_WindowedRect[2] = 0;
+	m_WindowedRect[3] = 0;
 }
 
 CWindowGLFW::~CWindowGLFW()
@@ -113,6 +118,72 @@ void CWindowGLFW::GetFramebufferSize(uint32& width, uint32& height) const
 	}
 	width = static_cast<uint32>(w);
 	height = static_cast<uint32>(h);
+}
+
+void CWindowGLFW::SetVSync(bool isEnabled)
+{
+	m_IsVSync = isEnabled;
+
+	if (m_pWindow)
+	{
+		glfwSwapInterval(isEnabled ? 1 : 0);
+	}
+}
+
+void CWindowGLFW::SetFullscreen(bool isFullscreen)
+{
+	if (!m_pWindow || isFullscreen == IsFullscreen())
+	{
+		return;
+	}
+
+	if (isFullscreen)
+	{
+		glfwGetWindowPos(m_pWindow, &m_WindowedRect[0], &m_WindowedRect[1]);
+		glfwGetWindowSize(m_pWindow, &m_WindowedRect[2], &m_WindowedRect[3]);
+
+		GLFWmonitor* pMonitor = glfwGetPrimaryMonitor();
+		const GLFWvidmode* pMode = glfwGetVideoMode(pMonitor);
+		glfwSetWindowMonitor(
+			m_pWindow,
+			pMonitor,
+			0,
+			0,
+			pMode->width,
+			pMode->height,
+			pMode->refreshRate);
+	}
+	else
+	{
+		glfwSetWindowMonitor(
+			m_pWindow,
+			GCMGL_NULL,
+			m_WindowedRect[0],
+			m_WindowedRect[1],
+			m_WindowedRect[2],
+			m_WindowedRect[3],
+			0);
+	}
+
+	glfwSwapInterval(m_IsVSync ? 1 : 0);
+}
+
+bool CWindowGLFW::IsFullscreen() const
+{
+	return m_pWindow && glfwGetWindowMonitor(m_pWindow) != GCMGL_NULL;
+}
+
+void CWindowGLFW::WaitEvents(float64 timeoutSeconds)
+{
+	glfwWaitEventsTimeout(timeoutSeconds);
+}
+
+void CWindowGLFW::RequestClose()
+{
+	if (m_pWindow)
+	{
+		glfwSetWindowShouldClose(m_pWindow, GLFW_TRUE);
+	}
 }
 
 IWindow* CreateWindowInstance()
