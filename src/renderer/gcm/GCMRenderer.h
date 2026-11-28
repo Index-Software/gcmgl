@@ -114,7 +114,8 @@ public:
 		uint32 width,
 		uint32 height,
 		TextureFormat_t::Enum format,
-		const void* pData = GCMGL_NULL) GCMGL_OVERRIDE;
+		const void* pData = GCMGL_NULL,
+		bool generateMips = false) GCMGL_OVERRIDE;
 	virtual TextureHandle CreateTextureCube(
 		uint32 size,
 		TextureFormat_t::Enum format,

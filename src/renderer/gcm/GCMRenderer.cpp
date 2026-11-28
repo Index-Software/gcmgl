@@ -108,6 +108,53 @@ static void WriteSquareTextureLevel(
 	}
 }
 
+static void WriteTextureLevel(
+	TextureFormat_t::Enum format,
+	const uint8* pSrc,
+	uint32 width,
+	uint32 height,
+	uint32 pitch,
+	uint8* pDst)
+{
+	for (uint32 y = 0; y < height; y++)
+	{
+		for (uint32 x = 0; x < width; x++)
+		{
+			ConvertTexelToARGB8(format, pSrc, y * width + x, pDst + x * 4);
+		}
+
+		pDst += pitch;
+	}
+}
+
+// 2x2 box filter to half size, odd edges are clamped
+static void DownsampleTexels(
+	const uint8* pSrc,
+	uint32 srcWidth,
+	uint32 srcHeight,
+	uint32 channelCount,
+	uint8* pDst)
+{
+	const uint32 dstWidth = srcWidth > 1 ? srcWidth / 2 : 1;
+	const uint32 dstHeight = srcHeight > 1 ? srcHeight / 2 : 1;
+	const uint32 stepX = srcWidth > 1 ? channelCount : 0;
+	const uint32 stepY = srcHeight > 1 ? srcWidth * channelCount : 0;
+	for (uint32 y = 0; y < dstHeight; y++)
+	{
+		for (uint32 x = 0; x < dstWidth; x++)
+		{
+			const uint8* pTexel = pSrc +
+				(y * 2 * srcWidth + x * 2) * channelCount;
+			for (uint32 i = 0; i < channelCount; i++)
+			{
+				const uint32 sum = pTexel[i] + pTexel[i + stepX] +
+					pTexel[i + stepY] + pTexel[i + stepY + stepX];
+				*pDst++ = static_cast<uint8>((sum + 2) / 4);
+			}
+		}
+	}
+}
+
 static bool HasCommonUniform(
 	const UniformBlockLayout_t& layoutA,
 	const UniformBlockLayout_t& layoutB)
@@ -1422,12 +1469,28 @@ TextureHandle CGCMRenderer::CreateTexture2D(
 	uint32 width,
 	uint32 height,
 	TextureFormat_t::Enum format,
-	const void* pData)
+	const void* pData,
+	bool generateMips)
 {
 	m_IsTextureCacheDirty = true;
 
+	const bool hasMips = generateMips && pData && CanGenerateMips(format);
+	if (generateMips && !hasMips)
+	{
+		Warning("[CGCMRenderer] Mipmaps need RGB8, RGBA8 or SRGBA8 data\n");
+	}
+
+	const uint32 mipCount = hasMips ? GetFullMipCount(width, height) : 1;
+
+	uint32 rowCount = 0;
+	for (uint32 level = 0; level < mipCount; level++)
+	{
+		rowCount += GetMipLevelSize(height, level);
+	}
+
 	// 4 bytes per pixel (ARGB8)
-	const uint32 textureBufferSize = width * height * 4;
+	const uint32 pitch = width * 4;
+	const uint32 textureBufferSize = pitch * rowCount;
 	RSXAllocation_t rsxAllocation = m_StaticHeap.Alloc(textureBufferSize, 128);
 	if (!rsxAllocation.m_pPtr)
 	{
@@ -1442,9 +1505,42 @@ TextureHandle CGCMRenderer::CreateTexture2D(
 	{
 		uint8* pDst = reinterpret_cast<uint8*>(pTextureBuffer);
 		const uint8* pSrc = reinterpret_cast<const uint8*>(pData);
-		for (uint32 i = 0; i < width * height; i++)
+		WriteTextureLevel(format, pSrc, width, height, pitch, pDst);
+
+		if (mipCount > 1)
 		{
-			ConvertTexelToARGB8(format, pSrc, i, pDst + i * 4);
+			// Reading from the RSX is slow
+			const uint32 channelCount =
+				format == TextureFormat_t::RGB8 ? 3 : 4;
+			CUtlVector<uint8> levels;
+			levels.SetCount(
+				(rowCount - height) * GetMipLevelSize(width, 1) * channelCount);
+
+			uint8* pLevel = levels.Base();
+			for (uint32 level = 1; level < mipCount; level++)
+			{
+				const uint32 srcHeight = GetMipLevelSize(height, level - 1);
+				DownsampleTexels(
+					pSrc,
+					GetMipLevelSize(width, level - 1),
+					srcHeight,
+					channelCount,
+					pLevel);
+				pDst += srcHeight * pitch;
+
+				const uint32 levelWidth = GetMipLevelSize(width, level);
+				const uint32 levelHeight = GetMipLevelSize(height, level);
+				WriteTextureLevel(
+					format,
+					pLevel,
+					levelWidth,
+					levelHeight,
+					pitch,
+					pDst);
+
+				pSrc = pLevel;
+				pLevel += levelWidth * levelHeight * channelCount;
+			}
 		}
 	}
 
@@ -1457,6 +1553,7 @@ TextureHandle CGCMRenderer::CreateTexture2D(
 	textureResource.m_Offset = textureOffset;
 	textureResource.m_Width = width;
 	textureResource.m_Height = height;
+	textureResource.m_MipCount = mipCount;
 	textureResource.m_Format = format;
 	const TextureHandle hTexture = m_NextHandle++;
 	m_TextureResources.Insert(hTexture, textureResource);
