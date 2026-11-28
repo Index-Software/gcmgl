@@ -1134,8 +1134,15 @@ TextureHandle CGLRenderer::CreateTexture2D(
 	uint32 width,
 	uint32 height,
 	TextureFormat_t::Enum format,
-	const void* pData)
+	const void* pData,
+	bool generateMips)
 {
+	const bool hasMips = generateMips && pData && CanGenerateMips(format);
+	if (generateMips && !hasMips)
+	{
+		Warning("[CGLRenderer] Mipmaps need RGB8, RGBA8 or SRGBA8 data\n");
+	}
+
 	GLuint id;
 	glGenTextures(1, &id);
 	glBindTexture(GL_TEXTURE_2D, id);
@@ -1214,6 +1221,15 @@ TextureHandle CGLRenderer::CreateTexture2D(
 		glFormat,
 		glType,
 		pData);
+
+	if (hasMips)
+	{
+		glGenerateMipmap(GL_TEXTURE_2D);
+		glTexParameteri(
+			GL_TEXTURE_2D,
+			GL_TEXTURE_MIN_FILTER,
+			GL_LINEAR_MIPMAP_LINEAR);
+	}
 
 	const TextureHandle hTexture = AllocHandle();
 	const TextureResource_t textureResource = {

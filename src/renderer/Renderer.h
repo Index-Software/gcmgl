@@ -609,7 +609,8 @@ public:
 		uint32 width,
 		uint32 height,
 		TextureFormat_t::Enum format,
-		const void* pData = GCMGL_NULL) = 0;
+		const void* pData = GCMGL_NULL,
+		bool generateMips = false) = 0;
 	virtual TextureHandle CreateTextureCube(
 		uint32 size,
 		TextureFormat_t::Enum format,
@@ -783,6 +784,26 @@ protected:
 		const uint32 levelSize = size >> level;
 
 		return levelSize > 0 ? levelSize : 1;
+	}
+
+	static bool CanGenerateMips(TextureFormat_t::Enum format)
+	{
+		return format == TextureFormat_t::RGB8 ||
+			format == TextureFormat_t::RGBA8 ||
+			format == TextureFormat_t::SRGBA8;
+	}
+
+	static uint32 GetFullMipCount(uint32 width, uint32 height)
+	{
+		uint32 size = width > height ? width : height;
+		uint32 count = 1;
+		while (size > 1)
+		{
+			size >>= 1;
+			count++;
+		}
+
+		return count;
 	}
 
 	PipelineState_t m_PipelineState;
