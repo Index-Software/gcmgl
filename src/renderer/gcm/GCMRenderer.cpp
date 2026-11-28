@@ -127,7 +127,7 @@ static void WriteTextureLevel(
 	}
 }
 
-// 2x2 box filter to half size, odd edges are clamped
+// 2x2 box filter to half size, an odd last row or column is dropped
 static void DownsampleTexels(
 	const uint8* pSrc,
 	uint32 srcWidth,
@@ -153,6 +153,19 @@ static void DownsampleTexels(
 			}
 		}
 	}
+}
+
+static uint8 GetGCMMaxAniso(uint32 anisoLevel)
+{
+	if (anisoLevel >= 16) return GCM_TEXTURE_MAX_ANISO_16;
+	if (anisoLevel >= 12) return GCM_TEXTURE_MAX_ANISO_12;
+	if (anisoLevel >= 10) return GCM_TEXTURE_MAX_ANISO_10;
+	if (anisoLevel >= 8) return GCM_TEXTURE_MAX_ANISO_8;
+	if (anisoLevel >= 6) return GCM_TEXTURE_MAX_ANISO_6;
+	if (anisoLevel >= 4) return GCM_TEXTURE_MAX_ANISO_4;
+	if (anisoLevel >= 2) return GCM_TEXTURE_MAX_ANISO_2;
+
+	return GCM_TEXTURE_MAX_ANISO_1;
 }
 
 static bool HasCommonUniform(
@@ -1727,7 +1740,7 @@ void CGCMRenderer::SetTexture(
 		GCM_TRUE,
 		0 << 8,
 		12 << 8,
-		GCM_TEXTURE_MAX_ANISO_1);
+		textureResource.m_MaxAniso);
 	rsxTextureFilter(
 		context,
 		slot,
@@ -1786,6 +1799,22 @@ void CGCMRenderer::SetTextureCompareMode(
 	{
 		textureResource.m_ZFunc = GCM_TEXTURE_ZFUNC_NEVER;
 	}
+}
+
+void CGCMRenderer::SetTextureAnisoLevel(
+	TextureHandle hTexture,
+	uint32 anisoLevel)
+{
+	int32 textureIndex = m_TextureResources.Find(hTexture);
+	if (textureIndex == m_TextureResources.InvalidIndex())
+	{
+		Warning("[CGCMRenderer] Invalid texture handle: %d\n", hTexture);
+
+		return;
+	}
+
+	m_TextureResources.Element(textureIndex).m_MaxAniso =
+		GetGCMMaxAniso(anisoLevel);
 }
 
 void CGCMRenderer::SetSampler(
