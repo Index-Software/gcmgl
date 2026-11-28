@@ -53,7 +53,11 @@ CGLRenderer::CGLRenderer() :
 	m_MaxFrameLatency(s_DefaultMaxFrameLatency),
 	m_TargetHeight(0),
 	m_InstanceBufferIndex(0),
-	m_MaxAnisoLevel(1.0f)
+	m_MaxAnisoLevel(1.0f),
+	m_hIntermediateTarget(0),
+	m_IntermediateWidth(0),
+	m_IntermediateHeight(0),
+	m_IsIntermediateActive(false)
 {
 	for (int32 i = 0; i < s_MaxInstanceStagingBuffers; i++)
 	{
@@ -228,6 +232,10 @@ void CGLRenderer::Shutdown()
 		glDeleteFramebuffers(1, &renderTargetResource.m_hFramebuffer);
 	}
 	m_RenderTargetResources.RemoveAll();
+	m_hIntermediateTarget = 0;
+	m_IntermediateWidth = 0;
+	m_IntermediateHeight = 0;
+	m_IsIntermediateActive = false;
 
 	m_ProgramUniformBuffers.RemoveAll();
 
@@ -289,6 +297,7 @@ void CGLRenderer::SetEnvironment()
 
 void CGLRenderer::BeginFrame()
 {
+	m_IsIntermediateActive = false;
 	SetRenderTarget(0);
 
 	m_StateDirtyFlags = StateDirtyFlags_t::All;
@@ -614,6 +623,11 @@ void CGLRenderer::SetRenderTarget(
 	RenderTargetHandle hRenderTarget,
 	uint32 faceIndex)
 {
+	if (hRenderTarget == 0 && m_IsIntermediateActive)
+	{
+		hRenderTarget = m_hIntermediateTarget;
+	}
+
 	if (hRenderTarget == 0)
 	{
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -712,6 +726,64 @@ TextureHandle CGLRenderer::GetRenderTargetDepthTexture(
 	}
 
 	return 0;
+}
+
+bool CGLRenderer::BeginIntermediateTarget()
+{
+	uint32 width;
+	uint32 height;
+	GetFramebufferSize(width, height);
+	if (width == 0 || height == 0)
+	{
+		return false;
+	}
+
+	if (width != m_IntermediateWidth || height != m_IntermediateHeight)
+	{
+		if (m_hIntermediateTarget != 0)
+		{
+			DestroyRenderTarget(m_hIntermediateTarget);
+		}
+
+		m_IntermediateWidth = width;
+		m_IntermediateHeight = height;
+		m_hIntermediateTarget = CreateRenderTarget(
+			width,
+			height,
+			TextureFormat_t::RGBA8,
+			TextureFormat_t::Depth24Stencil8);
+
+		const int32 index = m_RenderTargetResources.Find(m_hIntermediateTarget);
+		glBindFramebuffer(
+			GL_FRAMEBUFFER,
+			m_RenderTargetResources.Element(index).m_hFramebuffer);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+		{
+			Warning("[CGLRenderer] Failed to create the intermediate target\n");
+
+			DestroyRenderTarget(m_hIntermediateTarget);
+			m_hIntermediateTarget = 0;
+		}
+	}
+
+	m_IsIntermediateActive = m_hIntermediateTarget != 0;
+	SetRenderTarget(0);
+
+	return m_IsIntermediateActive;
+}
+
+void CGLRenderer::EndIntermediateTarget()
+{
+	if (m_IsIntermediateActive)
+	{
+		m_IsIntermediateActive = false;
+		SetRenderTarget(0);
+	}
+}
+
+TextureHandle CGLRenderer::GetIntermediateColorTexture() const
+{
+	return GetRenderTargetColorTexture(m_hIntermediateTarget);
 }
 
 BufferHandle CGLRenderer::CreateVertexBuffer(

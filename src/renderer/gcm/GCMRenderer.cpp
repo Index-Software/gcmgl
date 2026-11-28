@@ -199,7 +199,10 @@ CGCMRenderer::CGCMRenderer() :
 	m_IsVertexCacheDirty(true),
 	m_MaxFrameLatency(s_MaxFrameLatency),
 	m_FrameCount(0),
-	m_HasPendingFrames(false)
+	m_hIntermediateTarget(0),
+	m_HasPendingFrames(false),
+	m_IsIntermediateActive(false),
+	m_HasIntermediateFailed(false)
 {
 	memset(&m_PostProcessState, 0, sizeof(m_PostProcessState));
 }
@@ -420,6 +423,9 @@ void CGCMRenderer::Shutdown()
 	m_ProgramResources.RemoveAll();
 
 	m_RenderTargetResources.RemoveAll();
+	m_hIntermediateTarget = 0;
+	m_IsIntermediateActive = false;
+	m_HasIntermediateFailed = false;
 
 	m_ProgramUniformBuffers.RemoveAll();
 
@@ -483,6 +489,8 @@ void CGCMRenderer::SetEnvironment()
 
 void CGCMRenderer::BeginFrame()
 {
+	m_IsIntermediateActive = false;
+
 	const uint32 framesInFlight = m_MaxFrameLatency - 1;
 	if (m_FrameCount > framesInFlight)
 	{
@@ -1005,9 +1013,12 @@ void CGCMRenderer::SetRenderTarget(
 	RenderTargetHandle hRenderTarget,
 	uint32 faceIndex)
 {
-	// The target rendered so far may be sampled from now on, so the texture
-	// cache must not serve its old contents
 	m_IsTextureCacheDirty = true;
+
+	if (hRenderTarget == 0 && m_IsIntermediateActive)
+	{
+		hRenderTarget = m_hIntermediateTarget;
+	}
 
 	if (hRenderTarget == 0)
 	{
@@ -1112,6 +1123,50 @@ TextureHandle CGCMRenderer::GetRenderTargetDepthTexture(
 	}
 
 	return 0;
+}
+
+bool CGCMRenderer::BeginIntermediateTarget()
+{
+	if (m_hIntermediateTarget == 0 && !m_HasIntermediateFailed)
+	{
+		uint32 width;
+		uint32 height;
+		GetFramebufferSize(width, height);
+
+		m_hIntermediateTarget = CreateRenderTarget(
+			width,
+			height,
+			TextureFormat_t::RGBA8,
+			TextureFormat_t::RGBA8);
+		m_HasIntermediateFailed = m_hIntermediateTarget == 0;
+
+		if (m_hIntermediateTarget != 0)
+		{
+			gcmSurface& surface = m_RenderTargetResources.Element(
+				m_RenderTargetResources.Find(m_hIntermediateTarget)).m_Surface;
+			surface.depthOffset = depth_offset;
+			surface.depthPitch = depth_pitch;
+		}
+	}
+
+	m_IsIntermediateActive = m_hIntermediateTarget != 0;
+	SetRenderTarget(0);
+
+	return m_IsIntermediateActive;
+}
+
+void CGCMRenderer::EndIntermediateTarget()
+{
+	if (m_IsIntermediateActive)
+	{
+		m_IsIntermediateActive = false;
+		SetRenderTarget(0);
+	}
+}
+
+TextureHandle CGCMRenderer::GetIntermediateColorTexture() const
+{
+	return GetRenderTargetColorTexture(m_hIntermediateTarget);
 }
 
 BufferHandle CGCMRenderer::CreateVertexBuffer(

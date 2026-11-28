@@ -79,6 +79,10 @@ public:
 	virtual TextureHandle GetRenderTargetDepthTexture(
 		RenderTargetHandle hRenderTarget) const GCMGL_OVERRIDE;
 
+	virtual bool BeginIntermediateTarget() GCMGL_OVERRIDE;
+	virtual void EndIntermediateTarget() GCMGL_OVERRIDE;
+	virtual TextureHandle GetIntermediateColorTexture() const GCMGL_OVERRIDE;
+
 	// Buffers
 	virtual BufferHandle CreateVertexBuffer(
 		const void* pData,
@@ -370,7 +374,10 @@ private:
 	uint32 m_HostSize;
 	uint32 m_MaxFrameLatency;
 	uint32 m_FrameCount;
+	RenderTargetHandle m_hIntermediateTarget;
 	bool m_HasPendingFrames;
+	bool m_IsIntermediateActive;
+	bool m_HasIntermediateFailed;
 };
 
 #endif // GCM_RENDERER_H
