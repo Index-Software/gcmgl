@@ -11,6 +11,7 @@
 #include "utils/UtlMemory.h"
 #include <sys/process.h>
 #include <sys/systime.h>
+#include <rsx/gcm_sys.h>
 #include <sysutil/video.h>
 #include <io/pad.h>
 
@@ -89,6 +90,7 @@ void CWindowPS3::GetFramebufferSize(uint32& width, uint32& height) const
 
 void CWindowPS3::SetVSync(bool isEnabled)
 {
+	gcmSetFlipMode(isEnabled ? GCM_FLIP_VSYNC : GCM_FLIP_HSYNC);
 }
 
 void CWindowPS3::SetFullscreen(bool isFullscreen)
