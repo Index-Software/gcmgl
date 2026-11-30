@@ -249,6 +249,10 @@ gcmgl is a C++ graphics library targeting PlayStation 3 (GCM) and Linux (x86_64,
 - `bool BeginIntermediateTarget()`
 - `void EndIntermediateTarget()`
 - `TextureHandle GetIntermediateColorTexture() const`
+- `void BlitIntermediateTarget()`
+- `void SetMSAASampleCount(uint32 sampleCount)`
+- `uint32 GetMSAASampleCount() const`
+- `uint32 GetMaxMSAASampleCount() const`
 - `BufferHandle CreateVertexBuffer(const void* pData, uint64 size, BufferUsage_t::Enum usage)`
 - `BufferHandle CreateIndexBuffer(const void* pData, uint64 size, IndexFormat_t::Enum format, BufferUsage_t::Enum usage)`
 - `BufferHandle CreateConstantBuffer(uint64 size, BufferUsage_t::Enum usage)`

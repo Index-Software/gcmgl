@@ -1169,6 +1169,25 @@ TextureHandle CGCMRenderer::GetIntermediateColorTexture() const
 	return GetRenderTargetColorTexture(m_hIntermediateTarget);
 }
 
+void CGCMRenderer::BlitIntermediateTarget()
+{
+	Warning("[CGCMRenderer] Intermediate target blit is not supported\n");
+}
+
+void CGCMRenderer::SetMSAASampleCount(uint32 sampleCount)
+{
+}
+
+uint32 CGCMRenderer::GetMSAASampleCount() const
+{
+	return 1;
+}
+
+uint32 CGCMRenderer::GetMaxMSAASampleCount() const
+{
+	return 1;
+}
+
 BufferHandle CGCMRenderer::CreateVertexBuffer(
 	const void* pData,
 	uint64 size,

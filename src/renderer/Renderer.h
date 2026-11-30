@@ -578,6 +578,11 @@ public:
 	virtual bool BeginIntermediateTarget() = 0;
 	virtual void EndIntermediateTarget() = 0;
 	virtual TextureHandle GetIntermediateColorTexture() const = 0;
+	virtual void BlitIntermediateTarget() = 0;
+
+	virtual void SetMSAASampleCount(uint32 sampleCount) = 0;
+	virtual uint32 GetMSAASampleCount() const = 0;
+	virtual uint32 GetMaxMSAASampleCount() const = 0;
 
 	virtual BufferHandle CreateVertexBuffer(
 		const void* pData,

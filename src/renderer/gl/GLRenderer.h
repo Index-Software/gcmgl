@@ -73,6 +73,11 @@ public:
 	virtual bool BeginIntermediateTarget() GCMGL_OVERRIDE;
 	virtual void EndIntermediateTarget() GCMGL_OVERRIDE;
 	virtual TextureHandle GetIntermediateColorTexture() const GCMGL_OVERRIDE;
+	virtual void BlitIntermediateTarget() GCMGL_OVERRIDE;
+
+	virtual void SetMSAASampleCount(uint32 sampleCount) GCMGL_OVERRIDE;
+	virtual uint32 GetMSAASampleCount() const GCMGL_OVERRIDE;
+	virtual uint32 GetMaxMSAASampleCount() const GCMGL_OVERRIDE;
 
 	// Buffers
 	virtual BufferHandle CreateVertexBuffer(
@@ -263,6 +268,11 @@ private:
 	void UnbindOverlappingUniforms(
 		CUtlMap<uint32, BoundUniform_t>& boundUniforms,
 		const UniformBlockLayout_t& layout);
+	bool CreateMultisampleTarget(
+		uint32 width,
+		uint32 height,
+		uint32 sampleCount);
+	void DestroyMultisampleTarget();
 
 	Viewport_t m_Viewport;
 	float32 m_ViewportScale[4];
@@ -282,6 +292,12 @@ private:
 	RenderTargetHandle m_hIntermediateTarget;
 	uint32 m_IntermediateWidth;
 	uint32 m_IntermediateHeight;
+	uint32 m_IntermediateSampleCount;
+	uint32 m_hMultisampleFramebuffer;
+	uint32 m_hMultisampleColorBuffer;
+	uint32 m_hMultisampleDepthBuffer;
+	uint32 m_MSAASampleCount;
+	uint32 m_MaxMSAASampleCount;
 	bool m_IsIntermediateActive;
 };
 

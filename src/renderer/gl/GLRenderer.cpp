@@ -57,6 +57,12 @@ CGLRenderer::CGLRenderer() :
 	m_hIntermediateTarget(0),
 	m_IntermediateWidth(0),
 	m_IntermediateHeight(0),
+	m_IntermediateSampleCount(1),
+	m_hMultisampleFramebuffer(0),
+	m_hMultisampleColorBuffer(0),
+	m_hMultisampleDepthBuffer(0),
+	m_MSAASampleCount(1),
+	m_MaxMSAASampleCount(1),
 	m_IsIntermediateActive(false)
 {
 	for (int32 i = 0; i < s_MaxInstanceStagingBuffers; i++)
@@ -117,6 +123,10 @@ bool CGLRenderer::Init(const RendererDesc_t& rendererDesc)
 	{
 		m_MaxAnisoLevel = 1.0f;
 	}
+
+	GLint maxSamples = 1;
+	glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
+	m_MaxMSAASampleCount = maxSamples > 1 ? uint32(maxSamples) : 1;
 
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
@@ -235,7 +245,9 @@ void CGLRenderer::Shutdown()
 	m_hIntermediateTarget = 0;
 	m_IntermediateWidth = 0;
 	m_IntermediateHeight = 0;
+	m_IntermediateSampleCount = 1;
 	m_IsIntermediateActive = false;
+	DestroyMultisampleTarget();
 
 	m_ProgramUniformBuffers.RemoveAll();
 
@@ -623,14 +635,18 @@ void CGLRenderer::SetRenderTarget(
 	RenderTargetHandle hRenderTarget,
 	uint32 faceIndex)
 {
-	if (hRenderTarget == 0 && m_IsIntermediateActive)
+	const bool isMultisampled = m_IsIntermediateActive &&
+		m_hMultisampleFramebuffer != 0;
+	if (hRenderTarget == 0 && m_IsIntermediateActive && !isMultisampled)
 	{
 		hRenderTarget = m_hIntermediateTarget;
 	}
 
 	if (hRenderTarget == 0)
 	{
-		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		glBindFramebuffer(
+			GL_FRAMEBUFFER,
+			isMultisampled ? m_hMultisampleFramebuffer : 0);
 
 		uint32 width;
 		uint32 height;
@@ -738,20 +754,30 @@ bool CGLRenderer::BeginIntermediateTarget()
 		return false;
 	}
 
-	if (width != m_IntermediateWidth || height != m_IntermediateHeight)
+	if (width != m_IntermediateWidth ||
+		height != m_IntermediateHeight ||
+		m_MSAASampleCount != m_IntermediateSampleCount)
 	{
 		if (m_hIntermediateTarget != 0)
 		{
 			DestroyRenderTarget(m_hIntermediateTarget);
 		}
+		DestroyMultisampleTarget();
 
 		m_IntermediateWidth = width;
 		m_IntermediateHeight = height;
+		m_IntermediateSampleCount = m_MSAASampleCount;
+
+		const bool isMultisampled = m_MSAASampleCount > 1 &&
+			CreateMultisampleTarget(width, height, m_MSAASampleCount);
+
 		m_hIntermediateTarget = CreateRenderTarget(
 			width,
 			height,
 			TextureFormat_t::RGBA8,
-			TextureFormat_t::Depth24Stencil8);
+			isMultisampled
+				? TextureFormat_t::RGBA8
+				: TextureFormat_t::Depth24Stencil8);
 
 		const int32 index = m_RenderTargetResources.Find(m_hIntermediateTarget);
 		glBindFramebuffer(
@@ -763,6 +789,7 @@ bool CGLRenderer::BeginIntermediateTarget()
 
 			DestroyRenderTarget(m_hIntermediateTarget);
 			m_hIntermediateTarget = 0;
+			DestroyMultisampleTarget();
 		}
 	}
 
@@ -774,16 +801,102 @@ bool CGLRenderer::BeginIntermediateTarget()
 
 void CGLRenderer::EndIntermediateTarget()
 {
-	if (m_IsIntermediateActive)
+	if (!m_IsIntermediateActive)
 	{
-		m_IsIntermediateActive = false;
-		SetRenderTarget(0);
+		return;
 	}
+
+	if (m_hMultisampleFramebuffer != 0)
+	{
+		const int32 index = m_RenderTargetResources.Find(m_hIntermediateTarget);
+		const GLint width = GLint(m_IntermediateWidth);
+		const GLint height = GLint(m_IntermediateHeight);
+
+		glDisable(GL_SCISSOR_TEST);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, m_hMultisampleFramebuffer);
+		glBindFramebuffer(
+			GL_DRAW_FRAMEBUFFER,
+			m_RenderTargetResources.Element(index).m_hFramebuffer);
+		glBlitFramebuffer(
+			0,
+			0,
+			width,
+			height,
+			0,
+			0,
+			width,
+			height,
+			GL_COLOR_BUFFER_BIT,
+			GL_NEAREST);
+		glEnable(GL_SCISSOR_TEST);
+	}
+
+	m_IsIntermediateActive = false;
+	SetRenderTarget(0);
 }
 
 TextureHandle CGLRenderer::GetIntermediateColorTexture() const
 {
 	return GetRenderTargetColorTexture(m_hIntermediateTarget);
+}
+
+void CGLRenderer::BlitIntermediateTarget()
+{
+	const int32 index = m_RenderTargetResources.Find(m_hIntermediateTarget);
+	if (index == m_RenderTargetResources.InvalidIndex() || m_IsIntermediateActive)
+	{
+		return;
+	}
+
+	const GLint width = GLint(m_IntermediateWidth);
+	const GLint height = GLint(m_IntermediateHeight);
+
+	glDisable(GL_SCISSOR_TEST);
+	glBindFramebuffer(
+		GL_READ_FRAMEBUFFER,
+		m_RenderTargetResources.Element(index).m_hFramebuffer);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+	glBlitFramebuffer(
+		0,
+		0,
+		width,
+		height,
+		0,
+		0,
+		width,
+		height,
+		GL_COLOR_BUFFER_BIT,
+		GL_NEAREST);
+	glEnable(GL_SCISSOR_TEST);
+
+	SetRenderTarget(0);
+}
+
+void CGLRenderer::SetMSAASampleCount(uint32 sampleCount)
+{
+	uint32 maxSampleCount = m_MaxMSAASampleCount;
+	if (sampleCount < maxSampleCount)
+	{
+		maxSampleCount = sampleCount;
+	}
+
+	uint32 clampedCount = 1;
+	while (clampedCount * 2 <= maxSampleCount)
+	{
+		clampedCount *= 2;
+	}
+
+	m_MSAASampleCount = clampedCount;
+}
+
+uint32 CGLRenderer::GetMSAASampleCount() const
+{
+	return m_MSAASampleCount;
+}
+
+uint32 CGLRenderer::GetMaxMSAASampleCount() const
+{
+	return m_MaxMSAASampleCount;
 }
 
 BufferHandle CGLRenderer::CreateVertexBuffer(
@@ -2421,6 +2534,81 @@ void CGLRenderer::FlushProgramState()
 	}
 
 	glUseProgram(m_ProgramResources.Element(programIndex).m_hID);
+}
+
+bool CGLRenderer::CreateMultisampleTarget(
+	uint32 width,
+	uint32 height,
+	uint32 sampleCount)
+{
+	glGenRenderbuffers(1, &m_hMultisampleColorBuffer);
+	glBindRenderbuffer(GL_RENDERBUFFER, m_hMultisampleColorBuffer);
+	glRenderbufferStorageMultisample(
+		GL_RENDERBUFFER,
+		GLsizei(sampleCount),
+		GL_RGBA8,
+		GLsizei(width),
+		GLsizei(height));
+
+	glGenRenderbuffers(1, &m_hMultisampleDepthBuffer);
+	glBindRenderbuffer(GL_RENDERBUFFER, m_hMultisampleDepthBuffer);
+	glRenderbufferStorageMultisample(
+		GL_RENDERBUFFER,
+		GLsizei(sampleCount),
+		GL_DEPTH24_STENCIL8,
+		GLsizei(width),
+		GLsizei(height));
+	glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+	glGenFramebuffers(1, &m_hMultisampleFramebuffer);
+	glBindFramebuffer(GL_FRAMEBUFFER, m_hMultisampleFramebuffer);
+	glFramebufferRenderbuffer(
+		GL_FRAMEBUFFER,
+		GL_COLOR_ATTACHMENT0,
+		GL_RENDERBUFFER,
+		m_hMultisampleColorBuffer);
+	glFramebufferRenderbuffer(
+		GL_FRAMEBUFFER,
+		GL_DEPTH_STENCIL_ATTACHMENT,
+		GL_RENDERBUFFER,
+		m_hMultisampleDepthBuffer);
+
+	const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	if (status != GL_FRAMEBUFFER_COMPLETE)
+	{
+		Warning(
+			"[CGLRenderer] Failed to create the %ux MSAA target: 0x%x\n",
+			sampleCount,
+			status);
+
+		DestroyMultisampleTarget();
+
+		return false;
+	}
+
+	return true;
+}
+
+void CGLRenderer::DestroyMultisampleTarget()
+{
+	if (m_hMultisampleFramebuffer != 0)
+	{
+		glDeleteFramebuffers(1, &m_hMultisampleFramebuffer);
+		m_hMultisampleFramebuffer = 0;
+	}
+
+	if (m_hMultisampleColorBuffer != 0)
+	{
+		glDeleteRenderbuffers(1, &m_hMultisampleColorBuffer);
+		m_hMultisampleColorBuffer = 0;
+	}
+
+	if (m_hMultisampleDepthBuffer != 0)
+	{
+		glDeleteRenderbuffers(1, &m_hMultisampleDepthBuffer);
+		m_hMultisampleDepthBuffer = 0;
+	}
 }
 
 IRenderer* CreateRenderer()
