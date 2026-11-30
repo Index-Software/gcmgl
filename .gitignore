@@ -43,6 +43,7 @@ bin/
 
 # Tools
 tools/slang/
+tools/cgcomp/
 tools/netperf_listen.py
 
 # Shaders
@@ -54,4 +55,3 @@ src/utils/DiagnosticsReporter.cpp
 src/utils/NetPerfReporter.h
 src/utils/NetPerfReporter.cpp
 src/utils/PerfTimer.h
-tools/cgcomp
