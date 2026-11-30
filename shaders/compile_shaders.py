@@ -111,6 +111,7 @@ class ShaderCompiler:
         if tools_cgcomp.is_file():
             cgcomp_path: str = str(tools_cgcomp)
         else:
+            print("[WARNING] Patched cgcomp not found")
             cgcomp_path = shutil.which(CGCOMP_PATH)
 
         if cgcomp_path is None:

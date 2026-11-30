@@ -1,0 +1,16 @@
+--- a/tools/cgcomp/source/fpparser.cpp
++++ b/tools/cgcomp/source/fpparser.cpp
+@@ -697,13 +697,8 @@
+ 
+ u8 CFPParser::IsPCDisablingInstruction(struct nvfx_insn *insn)
+ {
+ 	switch(insn->op) {
+-		case OPCODE_DP2:
+-		case OPCODE_DP2A:
+-		case OPCODE_DP3:
+-		case OPCODE_DP4:
+-		case OPCODE_MUL:
+-		case OPCODE_DIV:
+ 		case OPCODE_NRM3:
+ 			return 1;
+ 		case OPCODE_TEX:
