@@ -37,8 +37,8 @@ public:
 	virtual void WaitEvents(float64 timeoutSeconds) GCMGL_OVERRIDE;
 	virtual void RequestClose() GCMGL_OVERRIDE;
 private:
-	GLFWwindow* m_pWindow;
 	int32 m_WindowedRect[4];
+	GLFWwindow* m_pWindow;
 	bool m_IsVSync;
 };
 

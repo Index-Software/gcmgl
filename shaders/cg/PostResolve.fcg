@@ -1,0 +1,14 @@
+//===----------------------------------------------------------------------===//
+//
+// Part of the gcmgl, under the MIT License.
+// See LICENSE for license information.
+// SPDX-License-Identifier: MIT
+//
+//===----------------------------------------------------------------------===//
+
+float4 main(
+    float2 texCoord : TEXCOORD0,
+    uniform sampler2D sceneTex) : COLOR
+{
+    return tex2D(sceneTex, texCoord);
+}

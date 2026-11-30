@@ -15,6 +15,118 @@
 #include "utils/Utils.h"
 #include "utils/UtlMemory.h"
 
+static bool LoadFragmentProgram(
+	CRSXHeap& staticHeap,
+	const char* pPath,
+	RSXAllocation_t& outProgramAlloc,
+	RSXAllocation_t& outUCodeAlloc)
+{
+	CUtlVector<uint8> binary = CUtils::ReadBinaryFile(pPath);
+	if (binary.Count() == 0)
+	{
+		return false;
+	}
+
+	outProgramAlloc = staticHeap.Alloc(uint32(binary.Count()), 64);
+	if (!outProgramAlloc.m_pPtr)
+	{
+		return false;
+	}
+
+	memcpy(outProgramAlloc.m_pPtr, binary.Base(), uint32(binary.Count()));
+
+	void* pUCode;
+	uint32 uCodeSize;
+	rsxFragmentProgramGetUCode(
+		reinterpret_cast<rsxFragmentProgram*>(outProgramAlloc.m_pPtr),
+		&pUCode,
+		&uCodeSize);
+
+	outUCodeAlloc = staticHeap.Alloc(uCodeSize, 64);
+	if (!outUCodeAlloc.m_pPtr)
+	{
+		staticHeap.Free(outProgramAlloc);
+		outProgramAlloc = RSXAllocation_t();
+
+		return false;
+	}
+
+	memcpy(outUCodeAlloc.m_pPtr, pUCode, uCodeSize);
+
+	return true;
+}
+
+static void DrawTexturedQuad(
+	const GCMPostProcessState_t& state,
+	const rsxFragmentProgram* pFragmentProgram,
+	uint32 fragmentProgramOffset,
+	uint32 textureOffset,
+	uint32 texturePitch,
+	uint32 textureWidth,
+	uint32 textureHeight,
+	uint8 filter)
+{
+	for (uint32 i = 0; i < 16; i++)
+	{
+		rsxBindVertexArrayAttrib(
+			context, i, 0, 0, 0, 0,
+			GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+	}
+
+	rsxLoadVertexProgram(
+		context,
+		const_cast<rsxVertexProgram*>(state.m_pVertexProgram),
+		state.m_pVertexProgramUCode);
+	rsxLoadFragmentProgramLocation(
+		context,
+		const_cast<rsxFragmentProgram*>(pFragmentProgram),
+		fragmentProgramOffset,
+		GCM_LOCATION_RSX);
+
+	gcmTexture texture;
+	memset(&texture, 0, sizeof(gcmTexture));
+	texture.format = GCM_TEXTURE_FORMAT_A8R8G8B8 | GCM_TEXTURE_FORMAT_LIN;
+	texture.mipmap = 1;
+	texture.dimension = GCM_TEXTURE_DIMS_2D;
+	texture.cubemap = GCM_FALSE;
+	texture.remap =
+		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_B_SHIFT) |
+		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_G_SHIFT) |
+		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_R_SHIFT) |
+		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_A_SHIFT) |
+		(GCM_TEXTURE_REMAP_COLOR_B << GCM_TEXTURE_REMAP_COLOR_B_SHIFT) |
+		(GCM_TEXTURE_REMAP_COLOR_G << GCM_TEXTURE_REMAP_COLOR_G_SHIFT) |
+		(GCM_TEXTURE_REMAP_COLOR_R << GCM_TEXTURE_REMAP_COLOR_R_SHIFT) |
+		(GCM_TEXTURE_REMAP_COLOR_A << GCM_TEXTURE_REMAP_COLOR_A_SHIFT);
+	texture.width = textureWidth;
+	texture.height = textureHeight;
+	texture.depth = 1;
+	texture.location = GCM_LOCATION_RSX;
+	texture.pitch = texturePitch;
+	texture.offset = textureOffset;
+	rsxLoadTexture(context, 0, &texture);
+	rsxTextureControl(context, 0, GCM_TRUE, 0, 12 << 8, GCM_TEXTURE_MAX_ANISO_1);
+	rsxTextureFilter(
+		context, 0, 0,
+		filter, filter,
+		GCM_TEXTURE_CONVOLUTION_QUINCUNX);
+	rsxTextureWrapMode(
+		context, 0,
+		GCM_TEXTURE_CLAMP_TO_EDGE, GCM_TEXTURE_CLAMP_TO_EDGE,
+		GCM_TEXTURE_CLAMP_TO_EDGE, 0, GCM_TEXTURE_ZFUNC_LESS, 0);
+
+	rsxBindVertexArrayAttrib(
+		context, GCM_VERTEX_ATTRIB_POS, 0,
+		state.m_QuadVerticesOffset, 8, 2,
+		GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+	rsxInvalidateVertexCache(context);
+	rsxInvalidateTextureCache(context, GCM_INVALIDATE_TEXTURE);
+
+	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_MODULO);
+
+	rsxDrawVertexArray(context, GCM_TYPE_QUADS, 0, 4);
+}
+
 GCMPostProcessState_t CGCMPostProcessingRenderer::InitState(
 	CRSXHeap& staticHeap)
 {
@@ -23,9 +135,7 @@ GCMPostProcessState_t CGCMPostProcessingRenderer::InitState(
 
 	CUtlVector<uint8> vertexProgramBinary = CUtils::ReadBinaryFile(
 		"shaders/cg/PostDesaturate.vpo");
-	CUtlVector<uint8> fragmentProgramBinary = CUtils::ReadBinaryFile(
-		"shaders/cg/PostDesaturate.fpo");
-	if (vertexProgramBinary.Count() == 0 || fragmentProgramBinary.Count() == 0)
+	if (vertexProgramBinary.Count() == 0)
 	{
 		return state;
 	}
@@ -36,6 +146,7 @@ GCMPostProcessState_t CGCMPostProcessingRenderer::InitState(
 	{
 		return state;
 	}
+
 	memcpy(
 		state.m_pVertexProgramAligned,
 		vertexProgramBinary.Base(),
@@ -48,34 +159,18 @@ GCMPostProcessState_t CGCMPostProcessingRenderer::InitState(
 		&state.m_pVertexProgramUCode,
 		&vertexCodeSize);
 
-	state.m_FragmentProgramAlloc = staticHeap.Alloc(
-		uint32(fragmentProgramBinary.Count()),
-		64);
-	if (!state.m_FragmentProgramAlloc.m_pPtr)
+	if (!LoadFragmentProgram(
+			staticHeap,
+			"shaders/cg/PostDesaturate.fpo",
+			state.m_FragmentProgramAlloc,
+			state.m_FragmentProgramBufferAlloc))
 	{
 		return state;
 	}
 	state.m_pFragmentProgramAligned = state.m_FragmentProgramAlloc.m_pPtr;
-	memcpy(
-		state.m_pFragmentProgramAligned,
-		fragmentProgramBinary.Base(),
-		uint32(fragmentProgramBinary.Count()));
 	state.m_pFragmentProgram = reinterpret_cast<const rsxFragmentProgram*>(
 		state.m_pFragmentProgramAligned);
-	void* pFragmentCode;
-	uint32 fragmentCodeSize;
-	rsxFragmentProgramGetUCode(
-		const_cast<rsxFragmentProgram*>(state.m_pFragmentProgram),
-		&pFragmentCode,
-		&fragmentCodeSize);
-
-	state.m_FragmentProgramBufferAlloc = staticHeap.Alloc(fragmentCodeSize, 64);
-	if (!state.m_FragmentProgramBufferAlloc.m_pPtr)
-	{
-		return state;
-	}
 	state.m_pFragmentProgramBuffer = state.m_FragmentProgramBufferAlloc.m_pPtr;
-	memcpy(state.m_pFragmentProgramBuffer, pFragmentCode, fragmentCodeSize);
 	state.m_FragmentProgramOffset = state.m_FragmentProgramBufferAlloc.m_Offset;
 
 	state.m_OffscreenColorAlloc = staticHeap.Alloc(
@@ -120,6 +215,16 @@ GCMPostProcessState_t CGCMPostProcessingRenderer::InitState(
 
 	state.m_QuadVerticesOffset = state.m_QuadVerticesAlloc.m_Offset;
 
+	if (LoadFragmentProgram(
+			staticHeap,
+			"shaders/cg/PostResolve.fpo",
+			state.m_ResolveFragmentProgramAlloc,
+			state.m_ResolveFragmentProgramBufferAlloc))
+	{
+		state.m_ResolveFragmentProgramOffset =
+			state.m_ResolveFragmentProgramBufferAlloc.m_Offset;
+	}
+
 	return state;
 }
 
@@ -157,6 +262,16 @@ void CGCMPostProcessingRenderer::ShutdownState(
 	{
 		staticHeap.Free(state.m_QuadVerticesAlloc);
 		state.m_pQuadVertices = GCMGL_NULL;
+	}
+	if (state.m_ResolveFragmentProgramAlloc.m_pPtr)
+	{
+		staticHeap.Free(state.m_ResolveFragmentProgramAlloc);
+		state.m_ResolveFragmentProgramAlloc = RSXAllocation_t();
+	}
+	if (state.m_ResolveFragmentProgramBufferAlloc.m_pPtr)
+	{
+		staticHeap.Free(state.m_ResolveFragmentProgramBufferAlloc);
+		state.m_ResolveFragmentProgramBufferAlloc = RSXAllocation_t();
 	}
 	state.m_pVertexProgram = GCMGL_NULL;
 }
@@ -199,68 +314,50 @@ void CGCMPostProcessingRenderer::End(const GCMPostProcessState_t& state)
 
 	setRenderTarget(curr_fb);
 
-	// Unbind all vertex attributes to avoid mismatch with post-process shader
-	for (uint32 i = 0; i < 16; i++)
-	{
-		rsxBindVertexArrayAttrib(
-			context, i, 0, 0, 0, 0,
-			GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
-	}
-
-	rsxLoadVertexProgram(
-		context,
-		const_cast<rsxVertexProgram*>(state.m_pVertexProgram),
-		state.m_pVertexProgramUCode);
-	rsxLoadFragmentProgramLocation(
-		context,
-		const_cast<rsxFragmentProgram*>(state.m_pFragmentProgram),
+	DrawTexturedQuad(
+		state,
+		state.m_pFragmentProgram,
 		state.m_FragmentProgramOffset,
-		GCM_LOCATION_RSX);
-
-	gcmTexture texture;
-	memset(&texture, 0, sizeof(gcmTexture));
-	texture.format = GCM_TEXTURE_FORMAT_A8R8G8B8 | GCM_TEXTURE_FORMAT_LIN;
-	texture.mipmap = 1;
-	texture.dimension = GCM_TEXTURE_DIMS_2D;
-	texture.cubemap = GCM_FALSE;
-	texture.remap =
-		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_B_SHIFT) |
-		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_G_SHIFT) |
-		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_R_SHIFT) |
-		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_A_SHIFT) |
-		(GCM_TEXTURE_REMAP_COLOR_B << GCM_TEXTURE_REMAP_COLOR_B_SHIFT) |
-		(GCM_TEXTURE_REMAP_COLOR_G << GCM_TEXTURE_REMAP_COLOR_G_SHIFT) |
-		(GCM_TEXTURE_REMAP_COLOR_R << GCM_TEXTURE_REMAP_COLOR_R_SHIFT) |
-		(GCM_TEXTURE_REMAP_COLOR_A << GCM_TEXTURE_REMAP_COLOR_A_SHIFT);
-	texture.width = display_width;
-	texture.height = display_height;
-	texture.depth = 1;
-	texture.location = GCM_LOCATION_RSX;
-	texture.pitch = color_pitch;
-	texture.offset = state.m_OffscreenColorOffset;
-	rsxLoadTexture(context, 0, &texture);
-	rsxTextureControl(context, 0, GCM_TRUE, 0, 12 << 8, GCM_TEXTURE_MAX_ANISO_1);
-	rsxTextureFilter(
-		context, 0, 0,
-		GCM_TEXTURE_NEAREST, GCM_TEXTURE_NEAREST,
-		GCM_TEXTURE_CONVOLUTION_QUINCUNX);
-	rsxTextureWrapMode(
-		context, 0,
-		GCM_TEXTURE_CLAMP_TO_EDGE, GCM_TEXTURE_CLAMP_TO_EDGE,
-		GCM_TEXTURE_CLAMP_TO_EDGE, 0, GCM_TEXTURE_ZFUNC_LESS, 0);
-
-	rsxBindVertexArrayAttrib(
-		context, GCM_VERTEX_ATTRIB_POS, 0,
-		state.m_QuadVerticesOffset, 8, 2,
-		GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
-	rsxInvalidateVertexCache(context);
-	rsxInvalidateTextureCache(context, GCM_INVALIDATE_TEXTURE);
-
-	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_MODULO);
-
-	rsxDrawVertexArray(context, GCM_TYPE_QUADS, 0, 4);
+		state.m_OffscreenColorOffset,
+		color_pitch,
+		display_width,
+		display_height,
+		GCM_TEXTURE_NEAREST);
 
 	rsxSetDepthTestEnable(context, GCM_TRUE);
 	rsxSetDepthWriteEnable(context, GCM_TRUE);
 	rsxSetCullFaceEnable(context, GCM_TRUE);
+}
+
+bool CGCMPostProcessingRenderer::HasResolve(const GCMPostProcessState_t& state)
+{
+	return state.m_pVertexProgram &&
+		state.m_pQuadVertices &&
+		state.m_pFragmentProgramBuffer &&
+		state.m_ResolveFragmentProgramBufferAlloc.m_pPtr;
+}
+
+void CGCMPostProcessingRenderer::Resolve(
+	const GCMPostProcessState_t& state,
+	uint32 textureOffset,
+	uint32 texturePitch,
+	uint32 textureWidth,
+	uint32 textureHeight,
+	bool isFiltered)
+{
+	rsxSetDepthTestEnable(context, GCM_FALSE);
+	rsxSetDepthWriteEnable(context, GCM_FALSE);
+	rsxSetCullFaceEnable(context, GCM_FALSE);
+	rsxSetBlendEnable(context, GCM_FALSE);
+
+	DrawTexturedQuad(
+		state,
+		reinterpret_cast<const rsxFragmentProgram*>(
+			state.m_ResolveFragmentProgramAlloc.m_pPtr),
+		state.m_ResolveFragmentProgramOffset,
+		textureOffset,
+		texturePitch,
+		textureWidth,
+		textureHeight,
+		isFiltered ? GCM_TEXTURE_LINEAR : GCM_TEXTURE_NEAREST);
 }

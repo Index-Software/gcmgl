@@ -2536,6 +2536,27 @@ void CGLRenderer::FlushProgramState()
 	glUseProgram(m_ProgramResources.Element(programIndex).m_hID);
 }
 
+void CGLRenderer::DestroyMultisampleTarget()
+{
+	if (m_hMultisampleFramebuffer != 0)
+	{
+		glDeleteFramebuffers(1, &m_hMultisampleFramebuffer);
+		m_hMultisampleFramebuffer = 0;
+	}
+
+	if (m_hMultisampleColorBuffer != 0)
+	{
+		glDeleteRenderbuffers(1, &m_hMultisampleColorBuffer);
+		m_hMultisampleColorBuffer = 0;
+	}
+
+	if (m_hMultisampleDepthBuffer != 0)
+	{
+		glDeleteRenderbuffers(1, &m_hMultisampleDepthBuffer);
+		m_hMultisampleDepthBuffer = 0;
+	}
+}
+
 bool CGLRenderer::CreateMultisampleTarget(
 	uint32 width,
 	uint32 height,
@@ -2588,27 +2609,6 @@ bool CGLRenderer::CreateMultisampleTarget(
 	}
 
 	return true;
-}
-
-void CGLRenderer::DestroyMultisampleTarget()
-{
-	if (m_hMultisampleFramebuffer != 0)
-	{
-		glDeleteFramebuffers(1, &m_hMultisampleFramebuffer);
-		m_hMultisampleFramebuffer = 0;
-	}
-
-	if (m_hMultisampleColorBuffer != 0)
-	{
-		glDeleteRenderbuffers(1, &m_hMultisampleColorBuffer);
-		m_hMultisampleColorBuffer = 0;
-	}
-
-	if (m_hMultisampleDepthBuffer != 0)
-	{
-		glDeleteRenderbuffers(1, &m_hMultisampleDepthBuffer);
-		m_hMultisampleDepthBuffer = 0;
-	}
 }
 
 IRenderer* CreateRenderer()

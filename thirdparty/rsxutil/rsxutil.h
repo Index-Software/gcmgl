@@ -21,6 +21,7 @@ extern u32 depth_pitch;
 extern u32 depth_offset;
 extern u32 *depth_buffer;
 extern u32 is_zcull_bound;
+extern u32 is_depth_tiled;
 
 extern u32 color_pitch;
 extern u32 color_offset[FRAME_BUFFER_COUNT];
@@ -39,3 +40,6 @@ void initScreen(
 void waitFlip();
 void flip();
 void waitFinish();
+u32 getZcullDepthSize(u32 pitch, u32 height);
+u32 bindZcull(u32 offset, u32 width, u32 height, u32 aa_format);
+void unbindZcull();
