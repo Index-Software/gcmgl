@@ -1,6 +1,6 @@
 --- a/tools/cgcomp/source/fpparser.cpp
 +++ b/tools/cgcomp/source/fpparser.cpp
-@@ -697,13 +697,8 @@
+@@ -697,13 +697,7 @@
  
  u8 CFPParser::IsPCDisablingInstruction(struct nvfx_insn *insn)
  {

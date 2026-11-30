@@ -71,6 +71,16 @@ echo "Cleaning previous build..."
 rm -rf "$BUILD_DIR/bin/ps3" "$BUILD_DIR/obj/ps3" || true
 echo "Previous build cleaned"
 
+CGCOMP_BIN="$ROOT_DIR/tools/cgcomp/cgcomp"
+if [ ! -x "$CGCOMP_BIN" ] || [ -n "$(find "$ROOT_DIR/tools/build_cgcomp.sh" "$ROOT_DIR/tools/patches/cgcomp" -newer "$CGCOMP_BIN")" ]; then
+	echo "Building patched cgcomp..."
+	bash "$ROOT_DIR/tools/build_cgcomp.sh" || {
+		echo "[ERROR] cgcomp build failed"
+
+		exit 1
+	}
+fi
+
 echo ""
 echo "Compiling shaders..."
 python3 "$ROOT_DIR/shaders/compile_shaders.py" || {
