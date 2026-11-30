@@ -277,6 +277,8 @@ protected:
 private:
 	static const uint32 s_MaxFrameLatency = 2;
 	static const uint32 s_FlipLabelIndex = 254;
+	static const uint32 s_MaxMSAASampleCount = 2;
+	static const uint8 s_MultisampleDepthTileIndex = 1;
 
 	void WaitFrame(uint32 frame);
 
@@ -364,6 +366,12 @@ private:
 		const UniformBlockLayout_t& layout,
 		ShaderStage_t stage);
 
+	void SetSurfaceBounds(uint32 width, uint32 height);
+	void SetMultisampleEnabled(bool isEnabled);
+	void RestorePipelineState();
+	bool CreateMultisampleTarget();
+	void DestroyMultisampleTarget();
+
 	CUtlMap<ShaderProgramHandle, CUtlMap<uint32, UniformShadow_t> >
 		m_ProgramUniformShadows;
 	CUtlMap<ShaderProgramHandle, CUtlMap<uint32, BoundUniform_t> >
@@ -371,18 +379,25 @@ private:
 	CUtlMap<TextureHandle, TextureResource_t> m_TextureResources;
 	CUtlMap<RenderTargetHandle, RenderTargetResource_t> m_RenderTargetResources;
 
+	gcmSurface m_MultisampleSurface;
 	Viewport_t m_Viewport;
 	float32 m_ViewportScale[4];
 	float32 m_ViewportOffset[4];
 
 	void* m_pHostAddr;
+	void* m_pMultisampleColor;
+	void* m_pMultisampleDepth;
 	uint32 m_HostSize;
 	uint32 m_MaxFrameLatency;
 	uint32 m_FrameCount;
+	uint32 m_MSAASampleCount;
 	RenderTargetHandle m_hIntermediateTarget;
+	CullMode_t::Enum m_CullMode;
 	bool m_HasPendingFrames;
 	bool m_IsIntermediateActive;
 	bool m_HasIntermediateFailed;
+	bool m_IsMultisampleDepthTiled;
+	bool m_IsMultisampleEnabled;
 };
 
 #endif // GCM_RENDERER_H

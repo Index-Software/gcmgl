@@ -24,6 +24,7 @@ u32 depth_pitch;
 u32 depth_offset;
 u32 *depth_buffer;
 u32 is_zcull_bound = 0;
+u32 is_depth_tiled = 0;
 
 u32 color_pitch;
 u32 color_offset[FRAME_BUFFER_COUNT];
@@ -233,21 +234,58 @@ void setDrawEnv()
 							   GCM_USER_CLIP_PLANE_DISABLE);
 }
 
+u32 getZcullDepthSize(u32 pitch, u32 height)
+{
+	const u32 zcull_height = (height + GCM_ZCULL_ALIGN_HEIGHT - 1) &
+		~(GCM_ZCULL_ALIGN_HEIGHT - 1);
+
+	return (pitch*zcull_height + GCM_TILE_ALIGN_SIZE - 1) &
+		~(GCM_TILE_ALIGN_SIZE - 1);
+}
+
+u32 bindZcull(u32 offset, u32 width, u32 height, u32 aa_format)
+{
+	const u32 zcull_width = (width + GCM_ZCULL_ALIGN_WIDTH - 1) &
+		~(GCM_ZCULL_ALIGN_WIDTH - 1);
+	const u32 zcull_height = (height + GCM_ZCULL_ALIGN_HEIGHT - 1) &
+		~(GCM_ZCULL_ALIGN_HEIGHT - 1);
+
+	is_zcull_bound = gcmBindZcull(
+		0,
+		offset,
+		zcull_width,
+		zcull_height,
+		0,
+		GCM_ZCULL_Z24S8,
+		aa_format,
+		GCM_ZCULL_LESS,
+		GCM_ZCULL_LONES,
+		GCM_SCULL_SFUNC_ALWAYS,
+		0,
+		0) == 0;
+
+	return is_zcull_bound;
+}
+
+void unbindZcull()
+{
+	if (is_zcull_bound)
+	{
+		gcmUnbindZcull(0);
+		is_zcull_bound = 0;
+	}
+}
+
 static void initDepthBuffer()
 {
-	const u32 zcull_width = (display_width + GCM_ZCULL_ALIGN_WIDTH - 1) &
-		~(GCM_ZCULL_ALIGN_WIDTH - 1);
-	const u32 zcull_height = (display_height + GCM_ZCULL_ALIGN_HEIGHT - 1) &
-		~(GCM_ZCULL_ALIGN_HEIGHT - 1);
-	const u32 depth_size = (depth_pitch*zcull_height + GCM_TILE_ALIGN_SIZE - 1) &
-		~(GCM_TILE_ALIGN_SIZE - 1);
+	const u32 depth_size = getZcullDepthSize(depth_pitch, display_height);
 
 	depth_buffer = (u32*)rsxMemalign(GCM_TILE_ALIGN_OFFSET, depth_size);
 	rsxAddressToOffset(depth_buffer,&depth_offset);
 
 	// Z-cull needs the depth buffer in a tile region with 64 multiple sizes
 	is_zcull_bound = 0;
-	if (gcmSetTileInfo(
+	is_depth_tiled = gcmSetTileInfo(
 			0,
 			GCM_LOCATION_RSX,
 			depth_offset,
@@ -255,32 +293,22 @@ static void initDepthBuffer()
 			depth_pitch,
 			GCM_COMPMODE_DISABLED,
 			0,
-			0) != 0 ||
-		gcmBindTile(0) != 0)
+			0) == 0 &&
+		gcmBindTile(0) == 0;
+	if (!is_depth_tiled)
 	{
 		return;
 	}
 
-	if (gcmBindZcull(
-			0,
+	if (!bindZcull(
 			depth_offset,
-			zcull_width,
-			zcull_height,
-			0,
-			GCM_ZCULL_Z24S8,
-			GCM_SURFACE_CENTER_1,
-			GCM_ZCULL_LESS,
-			GCM_ZCULL_LONES,
-			GCM_SCULL_SFUNC_ALWAYS,
-			0,
-			0) != 0)
+			display_width,
+			display_height,
+			GCM_SURFACE_CENTER_1))
 	{
 		gcmUnbindTile(0);
-
-		return;
+		is_depth_tiled = 0;
 	}
-
-	is_zcull_bound = 1;
 }
 
 void initScreen(

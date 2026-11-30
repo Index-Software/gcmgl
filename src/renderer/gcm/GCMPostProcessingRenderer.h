@@ -21,6 +21,7 @@ struct GCMPostProcessState_t
 	uint32 m_OffscreenColorOffset;
 	uint32 m_OffscreenDepthOffset;
 	uint32 m_QuadVerticesOffset;
+	uint32 m_ResolveFragmentProgramOffset;
 	void* m_pVertexProgramAligned;
 	void* m_pVertexProgramUCode;
 	void* m_pFragmentProgramAligned;
@@ -35,6 +36,8 @@ struct GCMPostProcessState_t
 	RSXAllocation_t m_OffscreenColorAlloc;
 	RSXAllocation_t m_OffscreenDepthAlloc;
 	RSXAllocation_t m_QuadVerticesAlloc;
+	RSXAllocation_t m_ResolveFragmentProgramAlloc;
+	RSXAllocation_t m_ResolveFragmentProgramBufferAlloc;
 };
 
 class CGCMPostProcessingRenderer
@@ -46,6 +49,14 @@ public:
 		CRSXHeap& staticHeap);
 	static void Begin(const GCMPostProcessState_t& state);
 	static void End(const GCMPostProcessState_t& state);
+	static bool HasResolve(const GCMPostProcessState_t& state);
+	static void Resolve(
+		const GCMPostProcessState_t& state,
+		uint32 textureOffset,
+		uint32 texturePitch,
+		uint32 textureWidth,
+		uint32 textureHeight,
+		bool isFiltered);
 };
 
 #endif // GCM_POST_PROCESSING_RENDERER_H

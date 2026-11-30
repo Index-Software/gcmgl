@@ -168,6 +168,13 @@ static uint8 GetGCMMaxAniso(uint32 anisoLevel)
 	return GCM_TEXTURE_MAX_ANISO_1;
 }
 
+static void EnableZcull()
+{
+	rsxSetZCullControl(context, GCM_ZCULL_LESS, GCM_ZCULL_LONES);
+	rsxSetSCullControl(context, GCM_SCULL_SFUNC_ALWAYS, 0, 0);
+	rsxSetZCullEnable(context, GCM_TRUE, GCM_FALSE);
+}
+
 static bool HasCommonUniform(
 	const UniformBlockLayout_t& layoutA,
 	const UniformBlockLayout_t& layoutB)
@@ -191,6 +198,8 @@ CGCMRenderer::CGCMRenderer() :
 	m_pSPUBatchTransformManager(GCMGL_NULL),
 #endif // PS3_SPU_ENABLED
 	m_pHostAddr(GCMGL_NULL),
+	m_pMultisampleColor(GCMGL_NULL),
+	m_pMultisampleDepth(GCMGL_NULL),
 	m_HostSize(0),
 	m_StagingIndex(0),
 	m_InstanceBufferIndex(0),
@@ -199,12 +208,17 @@ CGCMRenderer::CGCMRenderer() :
 	m_IsVertexCacheDirty(true),
 	m_MaxFrameLatency(s_MaxFrameLatency),
 	m_FrameCount(0),
+	m_MSAASampleCount(1),
 	m_hIntermediateTarget(0),
+	m_CullMode(CullMode_t::Back),
 	m_HasPendingFrames(false),
 	m_IsIntermediateActive(false),
-	m_HasIntermediateFailed(false)
+	m_HasIntermediateFailed(false),
+	m_IsMultisampleDepthTiled(false),
+	m_IsMultisampleEnabled(false)
 {
 	memset(&m_PostProcessState, 0, sizeof(m_PostProcessState));
+	memset(&m_MultisampleSurface, 0, sizeof(m_MultisampleSurface));
 }
 
 CGCMRenderer::~CGCMRenderer()
@@ -251,9 +265,7 @@ bool CGCMRenderer::Init(const RendererDesc_t& rendererDesc)
 
 	if (is_zcull_bound)
 	{
-		rsxSetZCullControl(context, GCM_ZCULL_LESS, GCM_ZCULL_LONES);
-		rsxSetSCullControl(context, GCM_SCULL_SFUNC_ALWAYS, 0, 0);
-		rsxSetZCullEnable(context, GCM_TRUE, GCM_FALSE);
+		EnableZcull();
 	}
 
 	m_Viewport.m_X = 0.0f;
@@ -364,6 +376,9 @@ void CGCMRenderer::Shutdown()
 	rsxFlushBuffer(context);
 	waitFinish();
 	m_FrameCount = 0;
+
+	DestroyMultisampleTarget();
+	m_MSAASampleCount = 1;
 
 	CGCMPostProcessingRenderer::ShutdownState(m_PostProcessState, m_StaticHeap);
 
@@ -490,6 +505,7 @@ void CGCMRenderer::SetEnvironment()
 void CGCMRenderer::BeginFrame()
 {
 	m_IsIntermediateActive = false;
+	SetMultisampleEnabled(false);
 
 	const uint32 framesInFlight = m_MaxFrameLatency - 1;
 	if (m_FrameCount > framesInFlight)
@@ -521,6 +537,8 @@ void CGCMRenderer::BeginFrame()
 
 void CGCMRenderer::EndFrame()
 {
+	SetMultisampleEnabled(false);
+
 	if (m_PostProcessState.m_pVertexProgram &&
 		m_PostProcessState.m_pQuadVertices &&
 		m_PostProcessState.m_pFragmentProgramBuffer)
@@ -1015,6 +1033,17 @@ void CGCMRenderer::SetRenderTarget(
 {
 	m_IsTextureCacheDirty = true;
 
+	if (hRenderTarget == 0 && m_IsIntermediateActive && m_pMultisampleColor)
+	{
+		rsxSetSurface(context, &m_MultisampleSurface);
+		SetMultisampleEnabled(true);
+		SetSurfaceBounds(display_width, display_height);
+
+		return;
+	}
+
+	SetMultisampleEnabled(false);
+
 	if (hRenderTarget == 0 && m_IsIntermediateActive)
 	{
 		hRenderTarget = m_hIntermediateTarget;
@@ -1033,18 +1062,7 @@ void CGCMRenderer::SetRenderTarget(
 			setRenderTarget(curr_fb);
 		}
 
-		uint32 width;
-		uint32 height;
-		GetFramebufferSize(width, height);
-
-		SetFullViewport();
-
-		SetScissor(Rect_t(0, 0, width, height));
-
-		for (int32 i = 0; i < 8; i++)
-		{
-			rsxSetViewportClip(context, i, width, height);
-		}
+		SetSurfaceBounds(display_width, display_height);
 
 		return;
 	}
@@ -1080,24 +1098,9 @@ void CGCMRenderer::SetRenderTarget(
 			context,
 			const_cast<gcmSurface*>(&renderTargetResource.m_Surface));
 
-		Viewport_t viewport(
-			0.0f,
-			0.0f,
-			float32(renderTargetResource.m_Width),
-			float32(renderTargetResource.m_Height));
-		SetViewport(viewport);
-
-		SetScissor(Rect_t(
-			0, 0, renderTargetResource.m_Width, renderTargetResource.m_Height));
-
-		for (int32 i = 0; i < 8; i++)
-		{
-			rsxSetViewportClip(
-				context,
-				i,
-				renderTargetResource.m_Width,
-				renderTargetResource.m_Height);
-		}
+		SetSurfaceBounds(
+			renderTargetResource.m_Width,
+			renderTargetResource.m_Height);
 	}
 }
 
@@ -1157,11 +1160,27 @@ bool CGCMRenderer::BeginIntermediateTarget()
 
 void CGCMRenderer::EndIntermediateTarget()
 {
-	if (m_IsIntermediateActive)
+	if (!m_IsIntermediateActive)
 	{
-		m_IsIntermediateActive = false;
-		SetRenderTarget(0);
+		return;
 	}
+
+	m_IsIntermediateActive = false;
+
+	if (m_pMultisampleColor)
+	{
+		SetRenderTarget(m_hIntermediateTarget);
+		CGCMPostProcessingRenderer::Resolve(
+			m_PostProcessState,
+			m_MultisampleSurface.colorOffset[0],
+			m_MultisampleSurface.colorPitch[0],
+			display_width * s_MaxMSAASampleCount,
+			display_height,
+			true);
+		RestorePipelineState();
+	}
+
+	SetRenderTarget(0);
 }
 
 TextureHandle CGCMRenderer::GetIntermediateColorTexture() const
@@ -1171,21 +1190,67 @@ TextureHandle CGCMRenderer::GetIntermediateColorTexture() const
 
 void CGCMRenderer::BlitIntermediateTarget()
 {
-	Warning("[CGCMRenderer] Intermediate target blit is not supported\n");
+	const int32 index = m_TextureResources.Find(GetIntermediateColorTexture());
+	if (index == m_TextureResources.InvalidIndex() || m_IsIntermediateActive)
+	{
+		return;
+	}
+
+	if (!CGCMPostProcessingRenderer::HasResolve(m_PostProcessState))
+	{
+		Warning("[CGCMRenderer] Intermediate target blit is not supported\n");
+
+		return;
+	}
+
+	const TextureResource_t& colorResource = m_TextureResources.Element(index);
+
+	SetRenderTarget(0);
+	CGCMPostProcessingRenderer::Resolve(
+		m_PostProcessState,
+		colorResource.m_Offset,
+		(colorResource.m_Width * 4 + 63) & ~63,
+		colorResource.m_Width,
+		colorResource.m_Height,
+		false);
+	RestorePipelineState();
 }
 
 void CGCMRenderer::SetMSAASampleCount(uint32 sampleCount)
 {
+	if (m_IsIntermediateActive)
+	{
+		return;
+	}
+
+	const uint32 clampedCount =
+		sampleCount >= s_MaxMSAASampleCount &&
+			GetMaxMSAASampleCount() >= s_MaxMSAASampleCount
+		? s_MaxMSAASampleCount
+		: 1;
+	if (clampedCount == m_MSAASampleCount)
+	{
+		return;
+	}
+
+	m_MSAASampleCount = clampedCount;
+	DestroyMultisampleTarget();
+	if (m_MSAASampleCount > 1)
+	{
+		CreateMultisampleTarget();
+	}
 }
 
 uint32 CGCMRenderer::GetMSAASampleCount() const
 {
-	return 1;
+	return m_pMultisampleColor ? m_MSAASampleCount : 1;
 }
 
 uint32 CGCMRenderer::GetMaxMSAASampleCount() const
 {
-	return 1;
+	return CGCMPostProcessingRenderer::HasResolve(m_PostProcessState)
+		? s_MaxMSAASampleCount
+		: 1;
 }
 
 BufferHandle CGCMRenderer::CreateVertexBuffer(
@@ -2113,6 +2178,8 @@ void CGCMRenderer::SetDepthStencilState(const DepthStencilState_t& state)
 
 void CGCMRenderer::SetCullMode(CullMode_t::Enum mode)
 {
+	m_CullMode = mode;
+
 	rsxSetCullFaceEnable(
 		context,
 		mode != CullMode_t::None ? GCM_TRUE : GCM_FALSE);
@@ -3069,6 +3136,172 @@ void CGCMRenderer::MarkUniformsDirty(ShaderProgramHandle hProgram)
 	}
 }
 #endif // PS3_SPU_ENABLED
+
+void CGCMRenderer::SetSurfaceBounds(uint32 width, uint32 height)
+{
+	SetViewport(Viewport_t(0.0f, 0.0f, float32(width), float32(height)));
+
+	SetScissor(Rect_t(0, 0, width, height));
+
+	for (int32 i = 0; i < 8; i++)
+	{
+		rsxSetViewportClip(context, i, width, height);
+	}
+}
+
+void CGCMRenderer::SetMultisampleEnabled(bool isEnabled)
+{
+	if (isEnabled == m_IsMultisampleEnabled)
+	{
+		return;
+	}
+
+	m_IsMultisampleEnabled = isEnabled;
+	rsxSetAntialiasingControl(
+		context,
+		isEnabled ? GCM_TRUE : GCM_FALSE,
+		GCM_FALSE,
+		GCM_FALSE,
+		0xFFFF);
+}
+
+void CGCMRenderer::RestorePipelineState()
+{
+	SetDepthStencilState(m_PipelineState.m_DepthStencilState);
+	SetBlendState(m_PipelineState.m_BlendState);
+	SetCullMode(m_CullMode);
+
+	m_StateDirtyFlags = StateDirtyFlags_t::All;
+	m_hVertexConstantsProgram = 0;
+	m_IsTextureCacheDirty = true;
+	m_IsVertexCacheDirty = true;
+}
+
+bool CGCMRenderer::CreateMultisampleTarget()
+{
+	const uint32 rowSize = display_width * s_MaxMSAASampleCount * 4;
+	const uint32 colorPitch = (rowSize + 63) & ~63;
+	uint32 depthPitch = gcmGetTiledPitchSize(rowSize);
+	if (depthPitch < rowSize)
+	{
+		depthPitch = colorPitch;
+	}
+	const uint32 depthSize = getZcullDepthSize(depthPitch, display_height);
+
+	void* pColor = rsxMemalign(128, colorPitch * display_height);
+	void* pDepth = rsxMemalign(GCM_TILE_ALIGN_OFFSET, depthSize);
+	if (!pColor || !pDepth)
+	{
+		if (pColor) rsxFree(pColor);
+		if (pDepth) rsxFree(pDepth);
+
+		Warning(
+			"[CGCMRenderer] Failed to allocate the %ux MSAA target\n",
+			m_MSAASampleCount);
+
+		return false;
+	}
+
+	uint32 colorOffset;
+	uint32 depthOffset;
+	rsxAddressToOffset(pColor, &colorOffset);
+	rsxAddressToOffset(pDepth, &depthOffset);
+
+	gcmSurface& surface = m_MultisampleSurface;
+	memset(&surface, 0, sizeof(surface));
+	surface.type = GCM_SURFACE_TYPE_LINEAR;
+	surface.antiAlias = GCM_SURFACE_DIAGONAL_CENTERED_2;
+	surface.colorFormat = GCM_SURFACE_A8R8G8B8;
+	surface.colorTarget = GCM_SURFACE_TARGET_0;
+	for (int32 i = 0; i < GCM_MAX_MRT_COUNT; i++)
+	{
+		surface.colorLocation[i] = GCM_LOCATION_RSX;
+		surface.colorPitch[i] = colorPitch;
+	}
+	surface.colorOffset[0] = colorOffset;
+	surface.depthFormat = GCM_SURFACE_ZETA_Z24S8;
+	surface.depthLocation = GCM_LOCATION_RSX;
+	surface.depthOffset = depthOffset;
+	surface.depthPitch = depthPitch;
+	surface.width = display_width;
+	surface.height = display_height;
+
+	m_pMultisampleColor = pColor;
+	m_pMultisampleDepth = pDepth;
+
+	waitFinish();
+	unbindZcull();
+
+	m_IsMultisampleDepthTiled = gcmSetTileInfo(
+			s_MultisampleDepthTileIndex,
+			GCM_LOCATION_RSX,
+			depthOffset,
+			depthSize,
+			depthPitch,
+			GCM_COMPMODE_DISABLED,
+			0,
+			0) == 0 &&
+		gcmBindTile(s_MultisampleDepthTileIndex) == 0;
+	if (m_IsMultisampleDepthTiled &&
+		bindZcull(
+			depthOffset,
+			display_width,
+			display_height,
+			GCM_SURFACE_DIAGONAL_CENTERED_2))
+	{
+		EnableZcull();
+		rsxSetZCullInvalidate(context);
+	}
+	else
+	{
+		Warning(
+			"[CGCMRenderer] Failed to bind Z-cull to the MSAA depth buffer\n");
+	}
+
+	return true;
+}
+
+void CGCMRenderer::DestroyMultisampleTarget()
+{
+	if (!m_pMultisampleColor)
+	{
+		return;
+	}
+
+	waitFinish();
+	unbindZcull();
+
+	if (m_IsMultisampleDepthTiled)
+	{
+		gcmUnbindTile(s_MultisampleDepthTileIndex);
+		m_IsMultisampleDepthTiled = false;
+	}
+
+	rsxFree(m_pMultisampleColor);
+	rsxFree(m_pMultisampleDepth);
+	m_pMultisampleColor = GCMGL_NULL;
+	m_pMultisampleDepth = GCMGL_NULL;
+	memset(&m_MultisampleSurface, 0, sizeof(m_MultisampleSurface));
+
+	if (!is_depth_tiled)
+	{
+		return;
+	}
+
+	if (bindZcull(
+			depth_offset,
+			display_width,
+			display_height,
+			GCM_SURFACE_CENTER_1))
+	{
+		EnableZcull();
+		rsxSetZCullInvalidate(context);
+	}
+	else
+	{
+		Warning("[CGCMRenderer] Failed to bind Z-cull to the depth buffer\n");
+	}
+}
 
 IRenderer* CreateRenderer()
 {

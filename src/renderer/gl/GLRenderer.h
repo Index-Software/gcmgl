@@ -268,11 +268,11 @@ private:
 	void UnbindOverlappingUniforms(
 		CUtlMap<uint32, BoundUniform_t>& boundUniforms,
 		const UniformBlockLayout_t& layout);
+	void DestroyMultisampleTarget();
 	bool CreateMultisampleTarget(
 		uint32 width,
 		uint32 height,
 		uint32 sampleCount);
-	void DestroyMultisampleTarget();
 
 	Viewport_t m_Viewport;
 	float32 m_ViewportScale[4];
