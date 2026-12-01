@@ -1,0 +1,136 @@
+diff --git a/tools/cgcomp/include/compilerfp.h b/tools/cgcomp/include/compilerfp.h
+index 4686c1b..1f90f66 100644
+--- a/tools/cgcomp/include/compilerfp.h
++++ b/tools/cgcomp/include/compilerfp.h
+@@ -38,6 +38,7 @@ public:
+ private:
+ 	void Prepare(CParser *pParser);
+ 	void RemapHRegs(CParser *pParser);
++	void RemapOutputAliases(CParser *pParser);
+ 
+ 	void emit_insn(struct nvfx_insn *insn,u8 op);
+ 	void emit_dst(struct nvfx_insn *insn,bool *have_const);
+diff --git a/tools/cgcomp/source/compilerfp.cpp b/tools/cgcomp/source/compilerfp.cpp
+index b0d7e31..439b1f8 100644
+--- a/tools/cgcomp/source/compilerfp.cpp
++++ b/tools/cgcomp/source/compilerfp.cpp
+@@ -68,6 +68,119 @@ void CCompilerFP::Prepare(CParser *pParser)
+ 	}
+ 
+ 	RemapHRegs(pParser);
++	RemapOutputAliases(pParser);
++}
++
++static u32 TempRegIndex(const struct nvfx_reg& reg)
++{
++	return reg.is_fp16 ? (reg.index >> 1) : reg.index;
++}
++
++static u8 TempRegMask(const struct nvfx_reg& reg, u8 lanes)
++{
++	// H registers are the xy and zw halves of an R register
++	if (reg.is_fp16) return (reg.index & 1) ? 0xc : 0x3;
++
++	return lanes;
++}
++
++static u8 SourceLanes(const struct nvfx_insn& insn, const struct nvfx_src& src)
++{
++	bool isComponentWise = false;
++	switch (insn.op) {
++		case OPCODE_ADD:
++		case OPCODE_FLR:
++		case OPCODE_FRC:
++		case OPCODE_LRP:
++		case OPCODE_MAD:
++		case OPCODE_MAX:
++		case OPCODE_MIN:
++		case OPCODE_MOV:
++		case OPCODE_MUL:
++		case OPCODE_SEQ:
++		case OPCODE_SGE:
++		case OPCODE_SGT:
++		case OPCODE_SLE:
++		case OPCODE_SLT:
++		case OPCODE_SNE:
++			isComponentWise = true;
++			break;
++	}
++
++	u8 lanes = 0;
++	for (u32 i=0;i < 4;i++) {
++		if (!isComponentWise || (insn.mask & (1 << i)))
++			lanes |= (1 << src.swz[i]);
++	}
++
++	return lanes;
++}
++
++// Outputs live in R registers, move temps which would overlap a written output
++void CCompilerFP::RemapOutputAliases(CParser *pParser)
++{
++	u32 nCount = pParser->GetInstructionCount();
++	struct nvfx_insn *insns = pParser->GetInstructions();
++	u8 written[NUM_HW_REGS];
++	u8 isAliased[NUM_HW_REGS];
++	s32 loopDepth = 0;
++
++	memset(written, 0, sizeof(written));
++	memset(isAliased, 0, sizeof(isAliased));
++
++	for (u32 i=0;i<nCount;i++) {
++		struct nvfx_insn *insn = &insns[i];
++
++		if (insn->op == OPCODE_BGNLOOP || insn->op == OPCODE_BGNREP) loopDepth++;
++		if (insn->op == OPCODE_ENDLOOP || insn->op == OPCODE_ENDREP) loopDepth--;
++
++		for (u32 j=0;j<3;j++) {
++			const struct nvfx_src& src = insn->src[j];
++			if (src.reg.type != NVFXSR_TEMP) continue;
++
++			u32 index = TempRegIndex(src.reg);
++			if (written[index] & TempRegMask(src.reg, SourceLanes(*insn, src)))
++				isAliased[index] = 1;
++		}
++
++		if (insn->dst.type == NVFXSR_TEMP) {
++			u32 index = TempRegIndex(insn->dst);
++			if (written[index] & TempRegMask(insn->dst, insn->mask))
++				isAliased[index] = 1;
++		} else if (insn->dst.type == NVFXSR_OUTPUT) {
++			u32 index = TempRegIndex(insn->dst);
++			written[index] |= TempRegMask(insn->dst, insn->mask);
++
++			// A later iteration can read a temp the output has overwritten
++			if (loopDepth > 0) isAliased[index] = 1;
++		}
++	}
++
++	for (u32 index=0;index<NUM_HW_REGS/2;index++) {
++		if (!isAliased[index]) continue;
++
++		u32 target = 0;
++		while (target < NUM_HW_REGS/2 && (m_RRegs[target] ||
++			m_HRegs[target*2] || m_HRegs[target*2 + 1]))
++			target++;
++		if (target == NUM_HW_REGS/2)
++			throw std::runtime_error("Error: No temprary register left to allocate.");
++
++		for (u32 i=0;i<nCount;i++) {
++			struct nvfx_insn *insn = &insns[i];
++			struct nvfx_reg *regs[4] = { &insn->dst, &insn->src[0].reg,
++				&insn->src[1].reg, &insn->src[2].reg };
++
++			for (u32 j=0;j<4;j++) {
++				struct nvfx_reg *reg = regs[j];
++				if (reg->type != NVFXSR_TEMP || TempRegIndex(*reg) != index)
++					continue;
++
++				reg->index = reg->is_fp16 ? (target*2 + (reg->index & 1)) : target;
++				reserveReg(*reg);
++			}
++		}
++	}
+ }
+ 
+ void CCompilerFP::RemapHRegs(CParser *pParser)
