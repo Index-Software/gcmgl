@@ -1,0 +1,12 @@
+diff --git a/tools/cgcomp/source/fpparser.cpp b/tools/cgcomp/source/fpparser.cpp
+index 7dcad10..0c1de44 100644
+--- a/tools/cgcomp/source/fpparser.cpp
++++ b/tools/cgcomp/source/fpparser.cpp
+@@ -611,6 +611,7 @@ void CFPParser::ParseScalarSrc(const char *token,struct nvfx_src *reg)
+ 	}
+ 
+ 	if(token[0]=='R' || token[0]=='H') {
++		reg->reg.is_fp16 = (token[0]=='H');
+ 		token = ParseTempReg(token,&idx);
+ 
+ 		reg->reg.type = NVFXSR_TEMP;
