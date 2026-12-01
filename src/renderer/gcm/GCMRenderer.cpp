@@ -228,7 +228,7 @@ CGCMRenderer::~CGCMRenderer()
 
 bool CGCMRenderer::Init(const RendererDesc_t& rendererDesc)
 {
-	m_HostSize = 1024 * 1024 * 128; // 128MB
+	m_HostSize = 1024 * 1024 * 32; // 32MB
 	sys_mem_addr_t hostAddr;
 	if (sysMemoryAllocate(m_HostSize, SYS_MEMORY_PAGE_SIZE_1M, &hostAddr) != 0)
 	{
