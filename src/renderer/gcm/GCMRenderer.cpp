@@ -2460,19 +2460,39 @@ void CGCMRenderer::ApplyFragmentConstants(ShaderProgramHandle hProgram)
 
 			if (!pConst) continue;
 
+			const float32* pElementData = reinterpret_cast<const float32*>(
+				pShadowData +
+				(hasUniformMetadata ?
+					uniformLayout.m_UniformOffsets[uniformNameIndex] :
+					uint32(uniformNameIndex) *
+						(uniformLayout.m_Size /
+							uniformLayout.m_UniformNames.Count())));
+
+			float32 transposed[16];
+			if ((hasUniformMetadata ?
+					uniformLayout.m_UniformSizes[uniformNameIndex] :
+					(uniformLayout.m_Size /
+						uniformLayout.m_UniformNames.Count())) ==
+				sizeof(CMatrix4))
+			{
+				for (uint32 row = 0; row < 4; row++)
+				{
+					for (uint32 col = 0; col < 4; col++)
+					{
+						transposed[row * 4 + col] = pElementData[col * 4 + row];
+					}
+				}
+
+				pElementData = transposed;
+			}
+
 			int32 index = int32(pConst - pFragmentConsts);
 			rsxSetFragmentProgramParameter(
 				context,
 				const_cast<rsxFragmentProgram*>(
 					programResource.m_pFragmentProgram),
 				&pFragmentConsts[index],
-				reinterpret_cast<const float32*>(
-					pShadowData +
-					(hasUniformMetadata ?
-						uniformLayout.m_UniformOffsets[uniformNameIndex] :
-						uint32(uniformNameIndex) *
-							(uniformLayout.m_Size /
-								uniformLayout.m_UniformNames.Count()))),
+				pElementData,
 				programResource.m_FragmentProgramOffset,
 				GCM_LOCATION_RSX);
 		}
