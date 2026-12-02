@@ -675,6 +675,16 @@ void CGCMRenderer::SetDepthBounds(
 	}
 }
 
+void CGCMRenderer::SetSRGBWrite(bool isEnabled)
+{
+	(void)isEnabled;
+}
+
+bool CGCMRenderer::IsSRGBWriteSupported() const
+{
+	return false;
+}
+
 void CGCMRenderer::SetStencilRef(uint32 stencilRef)
 {
 	rsxSetStencilFunc(context, GCM_ALWAYS, stencilRef, 0xFF);

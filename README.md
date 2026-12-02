@@ -239,6 +239,8 @@ gcmgl is a C++ graphics library targeting PlayStation 3 (GCM) and Linux (x86_64,
 - `Viewport_t GetViewport() const`
 - `void SetScissor(const Rect_t& rect)`
 - `void SetDepthBounds(bool isEnabled, float32 minDepth = 0.0f, float32 maxDepth = 1.0f)`
+- `void SetSRGBWrite(bool isEnabled)`
+- `bool IsSRGBWriteSupported() const`
 - `void SetStencilRef(uint32 stencilRef)`
 - `RenderTargetHandle CreateRenderTarget(uint32 width, uint32 height, TextureFormat_t::Enum colorFormat, TextureFormat_t::Enum depthFormat)`
 - `RenderTargetHandle CreateRenderTargetCube(uint32 size, TextureFormat_t::Enum colorFormat, TextureFormat_t::Enum depthFormat)`

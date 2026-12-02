@@ -49,6 +49,8 @@ public:
 		bool isEnabled,
 		float32 minDepth = 0.0f,
 		float32 maxDepth = 1.0f) GCMGL_OVERRIDE;
+	virtual void SetSRGBWrite(bool isEnabled) GCMGL_OVERRIDE;
+	virtual bool IsSRGBWriteSupported() const GCMGL_OVERRIDE;
 	virtual void SetStencilRef(uint32 stencilRef) GCMGL_OVERRIDE;
 
 	virtual RenderTargetHandle CreateRenderTarget(

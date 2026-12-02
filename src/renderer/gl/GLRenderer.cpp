@@ -443,6 +443,23 @@ void CGLRenderer::SetDepthBounds(
 	glDepthBoundsEXT(minDepth, maxDepth);
 }
 
+void CGLRenderer::SetSRGBWrite(bool isEnabled)
+{
+	if (isEnabled)
+	{
+		glEnable(GL_FRAMEBUFFER_SRGB);
+
+		return;
+	}
+
+	glDisable(GL_FRAMEBUFFER_SRGB);
+}
+
+bool CGLRenderer::IsSRGBWriteSupported() const
+{
+	return true;
+}
+
 void CGLRenderer::SetStencilRef(uint32 stencilRef)
 {
 	glStencilFunc(GL_ALWAYS, static_cast<GLint>(stencilRef), 0xFF);
@@ -774,7 +791,7 @@ bool CGLRenderer::BeginIntermediateTarget()
 		m_hIntermediateTarget = CreateRenderTarget(
 			width,
 			height,
-			TextureFormat_t::RGBA8,
+			TextureFormat_t::SRGBA8,
 			isMultisampled
 				? TextureFormat_t::RGBA8
 				: TextureFormat_t::Depth24Stencil8);
@@ -790,6 +807,19 @@ bool CGLRenderer::BeginIntermediateTarget()
 			DestroyRenderTarget(m_hIntermediateTarget);
 			m_hIntermediateTarget = 0;
 			DestroyMultisampleTarget();
+		}
+		else
+		{
+			const int32 colorIndex = m_TextureResources.Find(
+				GetIntermediateColorTexture());
+			glBindTexture(
+				GL_TEXTURE_2D,
+				m_TextureResources.Element(colorIndex).m_hID);
+			glTexParameteri(
+				GL_TEXTURE_2D,
+				GL_TEXTURE_SRGB_DECODE_EXT,
+				GL_SKIP_DECODE_EXT);
+			glBindTexture(GL_TEXTURE_2D, 0);
 		}
 	}
 
@@ -2567,7 +2597,7 @@ bool CGLRenderer::CreateMultisampleTarget(
 	glRenderbufferStorageMultisample(
 		GL_RENDERBUFFER,
 		GLsizei(sampleCount),
-		GL_RGBA8,
+		GL_SRGB8_ALPHA8,
 		GLsizei(width),
 		GLsizei(height));
 

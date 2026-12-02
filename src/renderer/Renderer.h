@@ -555,6 +555,8 @@ public:
 		bool isEnabled,
 		float32 minDepth = 0.0f,
 		float32 maxDepth = 1.0f) = 0;
+	virtual void SetSRGBWrite(bool isEnabled) = 0;
+	virtual bool IsSRGBWriteSupported() const = 0;
 	virtual void SetStencilRef(uint32 stencilRef) = 0;
 
 	virtual RenderTargetHandle CreateRenderTarget(
