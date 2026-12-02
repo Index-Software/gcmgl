@@ -130,6 +130,10 @@ void CWindowGLFW::SetVSync(bool isEnabled)
 	}
 }
 
+void CWindowGLFW::SetTripleBuffering(bool isEnabled)
+{
+}
+
 void CWindowGLFW::SetFullscreen(bool isFullscreen)
 {
 	if (!m_pWindow || isFullscreen == IsFullscreen())

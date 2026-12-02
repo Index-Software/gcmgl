@@ -531,6 +531,7 @@ void CGCMRenderer::BeginFrame()
 	}
 	else
 	{
+		waitPendingFlip();
 		setRenderTarget(curr_fb);
 	}
 }
@@ -543,6 +544,8 @@ void CGCMRenderer::EndFrame()
 		m_PostProcessState.m_pQuadVertices &&
 		m_PostProcessState.m_pFragmentProgramBuffer)
 	{
+		// The offscreen buffer is the third buffer, the screen is needed here
+		waitPendingFlip();
 		CGCMPostProcessingRenderer::End(m_PostProcessState);
 	}
 

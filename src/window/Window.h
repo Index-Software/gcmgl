@@ -47,6 +47,7 @@ public:
 	virtual void GetSize(uint32& width, uint32& height) const = 0;
 	virtual void GetFramebufferSize(uint32& width, uint32& height) const = 0;
 	virtual void SetVSync(bool isEnabled) = 0;
+	virtual void SetTripleBuffering(bool isEnabled) = 0;
 	virtual void SetFullscreen(bool isFullscreen) = 0;
 	virtual bool IsFullscreen() const = 0;
 	virtual void WaitEvents(float64 timeoutSeconds) = 0;

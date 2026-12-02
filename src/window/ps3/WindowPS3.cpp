@@ -9,6 +9,7 @@
 #include "WindowPS3.h"
 #include "dbg.h"
 #include "utils/UtlMemory.h"
+#include "rsxutil/rsxutil.h"
 #include <sys/process.h>
 #include <sys/systime.h>
 #include <rsx/gcm_sys.h>
@@ -91,6 +92,11 @@ void CWindowPS3::GetFramebufferSize(uint32& width, uint32& height) const
 void CWindowPS3::SetVSync(bool isEnabled)
 {
 	gcmSetFlipMode(isEnabled ? GCM_FLIP_VSYNC : GCM_FLIP_HSYNC);
+}
+
+void CWindowPS3::SetTripleBuffering(bool isEnabled)
+{
+	is_triple_buffered = isEnabled ? 1 : 0;
 }
 
 void CWindowPS3::SetFullscreen(bool isFullscreen)

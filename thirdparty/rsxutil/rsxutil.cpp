@@ -16,6 +16,9 @@ gcmContextData *context = NULL;
 
 u32 curr_fb = 0;
 u32 first_fb = 1;
+u32 is_triple_buffered = 0;
+
+static u32 is_flip_pending = 0;
 
 u32 display_width;
 u32 display_height;
@@ -351,6 +354,15 @@ void waitFlip()
 	gcmResetFlipStatus();
 }
 
+void waitPendingFlip()
+{
+	if (is_flip_pending)
+	{
+		gcmSetWaitFlip(context);
+		is_flip_pending = 0;
+	}
+}
+
 void flip()
 {
 	//if(!first_fb) waitFlip();
@@ -360,7 +372,11 @@ void flip()
 	gcmSetFlip(context, curr_fb);
 	rsxFlushBuffer(context);
 
-	gcmSetWaitFlip(context);
+	is_flip_pending = 1;
+	if (!is_triple_buffered)
+	{
+		waitPendingFlip();
+	}
 	//rsxFlushBuffer(context);
 
 	curr_fb ^= 1;

@@ -13,6 +13,7 @@ extern gcmContextData *context;
 
 extern u32 curr_fb;
 extern u32 first_fb;
+extern u32 is_triple_buffered;
 
 extern u32 display_width;
 extern u32 display_height;
@@ -38,6 +39,7 @@ void initScreen(
 	u32 requested_width,
 	u32 requested_height);
 void waitFlip();
+void waitPendingFlip();
 void flip();
 void waitFinish();
 u32 getZcullDepthSize(u32 pitch, u32 height);

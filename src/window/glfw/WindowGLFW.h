@@ -32,6 +32,7 @@ public:
 		uint32& width,
 		uint32& height) const GCMGL_OVERRIDE;
 	virtual void SetVSync(bool isEnabled) GCMGL_OVERRIDE;
+	virtual void SetTripleBuffering(bool isEnabled) GCMGL_OVERRIDE;
 	virtual void SetFullscreen(bool isFullscreen) GCMGL_OVERRIDE;
 	virtual bool IsFullscreen() const GCMGL_OVERRIDE;
 	virtual void WaitEvents(float64 timeoutSeconds) GCMGL_OVERRIDE;
