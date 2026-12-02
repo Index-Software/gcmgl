@@ -279,6 +279,8 @@ protected:
 private:
 	static const uint32 s_MaxFrameLatency = 2;
 	static const uint32 s_FlipLabelIndex = 254;
+	static const uint32 s_SRGBWriteLabelIndex = 253;
+	static const uint8 s_SRGBWriteTextureSlot = 6;
 	static const uint32 s_MaxMSAASampleCount = 2;
 	static const uint8 s_MultisampleDepthTileIndex = 1;
 
@@ -370,6 +372,7 @@ private:
 
 	void SetSurfaceBounds(uint32 width, uint32 height);
 	void SetMultisampleEnabled(bool isEnabled);
+	void BindColorTarget(uint8 slot);
 	void RestorePipelineState();
 	bool CreateMultisampleTarget();
 	void DestroyMultisampleTarget();
@@ -392,6 +395,7 @@ private:
 	uint32 m_HostSize;
 	uint32 m_MaxFrameLatency;
 	uint32 m_FrameCount;
+	uint32 m_SRGBWriteCount;
 	uint32 m_MSAASampleCount;
 	RenderTargetHandle m_hIntermediateTarget;
 	CullMode_t::Enum m_CullMode;

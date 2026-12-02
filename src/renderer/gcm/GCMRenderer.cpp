@@ -208,6 +208,7 @@ CGCMRenderer::CGCMRenderer() :
 	m_IsVertexCacheDirty(true),
 	m_MaxFrameLatency(s_MaxFrameLatency),
 	m_FrameCount(0),
+	m_SRGBWriteCount(0),
 	m_MSAASampleCount(1),
 	m_hIntermediateTarget(0),
 	m_CullMode(CullMode_t::Back),
@@ -253,6 +254,8 @@ bool CGCMRenderer::Init(const RendererDesc_t& rendererDesc)
 	}
 	m_FrameCount = 0;
 	*reinterpret_cast<vu32*>(gcmGetLabelAddress(s_FlipLabelIndex)) = 0;
+	*reinterpret_cast<vu32*>(gcmGetLabelAddress(s_SRGBWriteLabelIndex)) = 0;
+	m_SRGBWriteCount = 0;
 
 	rsxSetColorMask(
 		context,
@@ -680,7 +683,28 @@ void CGCMRenderer::SetDepthBounds(
 
 void CGCMRenderer::SetSRGBWrite(bool isEnabled)
 {
-	(void)isEnabled;
+	if (!isEnabled)
+	{
+		rsxTextureControl(
+			context,
+			s_SRGBWriteTextureSlot,
+			GCM_FALSE,
+			0,
+			0,
+			GCM_TEXTURE_MAX_ANISO_1);
+		SetBlendState(m_PipelineState.m_BlendState);
+
+		return;
+	}
+
+	m_SRGBWriteCount++;
+	rsxSetWriteBackendLabel(
+		context,
+		s_SRGBWriteLabelIndex,
+		m_SRGBWriteCount);
+	rsxSetWaitLabel(context, s_SRGBWriteLabelIndex, m_SRGBWriteCount);
+	rsxSetBlendEnable(context, GCM_FALSE);
+	BindColorTarget(s_SRGBWriteTextureSlot);
 }
 
 bool CGCMRenderer::IsSRGBWriteSupported() const
@@ -3196,6 +3220,80 @@ void CGCMRenderer::SetMultisampleEnabled(bool isEnabled)
 		GCM_FALSE,
 		GCM_FALSE,
 		0xFFFF);
+}
+
+void CGCMRenderer::BindColorTarget(uint8 slot)
+{
+	const bool isMultisampled = m_IsIntermediateActive && m_pMultisampleColor;
+
+	gcmTexture texture;
+	memset(&texture, 0, sizeof(texture));
+	texture.format = GCM_TEXTURE_FORMAT_A8R8G8B8 | GCM_TEXTURE_FORMAT_LIN;
+	texture.mipmap = 1;
+	texture.dimension = GCM_TEXTURE_DIMS_2D;
+	texture.remap =
+		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_B_SHIFT) |
+		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_G_SHIFT) |
+		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_R_SHIFT) |
+		(GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_A_SHIFT) |
+		(GCM_TEXTURE_REMAP_COLOR_B << GCM_TEXTURE_REMAP_COLOR_B_SHIFT) |
+		(GCM_TEXTURE_REMAP_COLOR_G << GCM_TEXTURE_REMAP_COLOR_G_SHIFT) |
+		(GCM_TEXTURE_REMAP_COLOR_R << GCM_TEXTURE_REMAP_COLOR_R_SHIFT) |
+		(GCM_TEXTURE_REMAP_COLOR_A << GCM_TEXTURE_REMAP_COLOR_A_SHIFT);
+	texture.width = uint16(display_width);
+	texture.height = uint16(display_height);
+	texture.depth = 1;
+	texture.location = GCM_LOCATION_RSX;
+	texture.pitch = color_pitch;
+	texture.offset = m_PostProcessState.m_pVertexProgram &&
+			m_PostProcessState.m_pQuadVertices &&
+			m_PostProcessState.m_pFragmentProgramBuffer
+		? m_PostProcessState.m_OffscreenColorOffset
+		: color_offset[curr_fb];
+
+	if (isMultisampled)
+	{
+		texture.width = uint16(display_width * s_MaxMSAASampleCount);
+		texture.pitch = m_MultisampleSurface.colorPitch[0];
+		texture.offset = m_MultisampleSurface.colorOffset[0];
+	}
+	else if (m_IsIntermediateActive)
+	{
+		const gcmSurface& surface = m_RenderTargetResources.Element(
+			m_RenderTargetResources.Find(m_hIntermediateTarget)).m_Surface;
+		texture.pitch = surface.colorPitch[0];
+		texture.offset = surface.colorOffset[0];
+	}
+
+	const uint8 filter = isMultisampled
+		? GCM_TEXTURE_LINEAR
+		: GCM_TEXTURE_NEAREST;
+
+	rsxLoadTexture(context, slot, &texture);
+	rsxTextureControl(
+		context,
+		slot,
+		GCM_TRUE,
+		0,
+		0,
+		GCM_TEXTURE_MAX_ANISO_1);
+	rsxTextureFilter(
+		context,
+		slot,
+		0,
+		filter,
+		filter,
+		GCM_TEXTURE_CONVOLUTION_QUINCUNX);
+	rsxTextureWrapMode(
+		context,
+		slot,
+		GCM_TEXTURE_CLAMP_TO_EDGE,
+		GCM_TEXTURE_CLAMP_TO_EDGE,
+		GCM_TEXTURE_CLAMP_TO_EDGE,
+		0,
+		GCM_TEXTURE_ZFUNC_LESS,
+		0);
+	m_IsTextureCacheDirty = true;
 }
 
 void CGCMRenderer::RestorePipelineState()
