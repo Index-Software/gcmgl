@@ -271,6 +271,7 @@ private:
 	void UnbindOverlappingUniforms(
 		CUtlMap<uint32, BoundUniform_t>& boundUniforms,
 		const UniformBlockLayout_t& layout);
+	void UnbindInstanceAttributes(uint32 instanceSlots);
 	void DestroyMultisampleTarget();
 	bool CreateMultisampleTarget(
 		uint32 width,
@@ -291,6 +292,7 @@ private:
 	uint32 m_MaxFrameLatency;
 	uint32 m_TargetHeight;
 	int32 m_InstanceBufferIndex;
+	uint32 m_BoundAttributeSlots;
 	float32 m_MaxAnisoLevel;
 	RenderTargetHandle m_hIntermediateTarget;
 	uint32 m_IntermediateWidth;

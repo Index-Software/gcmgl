@@ -526,9 +526,9 @@ void CGCMRenderer::BeginFrame()
 	m_HasPendingFrames = framesInFlight > 0 && m_FrameCount > 0;
 
 	m_StateDirtyFlags = StateDirtyFlags_t::All;
+	m_BoundAttributeSlots = uint32(-1);
 	m_InstanceBufferIndex = 0;
 
-	// Invalidate once per frame to cover writes made between frames
 	m_IsTextureCacheDirty = true;
 	m_IsVertexCacheDirty = true;
 
@@ -2703,6 +2703,7 @@ void CGCMRenderer::DrawInstanced(
 
 	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_DIVIDE);
 
+	uint32 instanceSlots = 0;
 	for (int32 i = 0; i < attributes.Count(); i++)
 	{
 		const VertexAttribute_t& attribute = attributes[i];
@@ -2724,6 +2725,7 @@ void CGCMRenderer::DrawInstanced(
 			4,
 			GCM_VERTEX_DATA_TYPE_F32,
 			GCM_LOCATION_RSX);
+		instanceSlots |= 1u << attributeLocation;
 	}
 
 	rsxInvalidateVertexCache(context);
@@ -2737,25 +2739,7 @@ void CGCMRenderer::DrawInstanced(
 
 	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_MODULO);
 
-	for (int32 i = 0; i < attributes.Count(); i++)
-	{
-		const VertexAttribute_t& attribute = attributes[i];
-		if (attribute.m_VertexSemantic == VertexSemantic_t::Unspecified)
-		{
-			continue;
-		}
-
-		const uint32 attributeLocation = GetVertexSemanticAttributeIndex(
-			attribute.m_VertexSemantic);
-		if (attributeLocation == 0xFFFFFFFF) continue;
-
-		rsxBindVertexArrayAttrib(
-			context,
-			attributeLocation,
-			0, 0, 0, 4,
-			GCM_VERTEX_DATA_TYPE_F32,
-			GCM_LOCATION_RSX);
-	}
+	UnbindInstanceAttributes(instanceSlots);
 
 	rsxFlushBuffer(context);
 
@@ -2920,6 +2904,7 @@ void CGCMRenderer::DrawIndexedInstanced(
 
 	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_DIVIDE);
 
+	uint32 instanceSlots = 0;
 	for (int32 i = 0; i < attributes.Count(); i++)
 	{
 		const VertexAttribute_t& attribute = attributes[i];
@@ -2941,6 +2926,7 @@ void CGCMRenderer::DrawIndexedInstanced(
 			4,
 			GCM_VERTEX_DATA_TYPE_F32,
 			GCM_LOCATION_RSX);
+		instanceSlots |= 1u << attributeLocation;
 	}
 
 	rsxInvalidateVertexCache(context);
@@ -2953,28 +2939,7 @@ void CGCMRenderer::DrawIndexedInstanced(
 
 	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_MODULO);
 
-	for (int32 i = 0; i < attributes.Count(); i++)
-	{
-		const VertexAttribute_t& attribute = attributes[i];
-		if (attribute.m_VertexSemantic == VertexSemantic_t::Unspecified)
-		{
-			continue;
-		}
-
-		const uint32 attributeLocation =
-			GetVertexSemanticAttributeIndex(attribute.m_VertexSemantic);
-		if (attributeLocation == 0xFFFFFFFF) continue;
-
-		rsxBindVertexArrayAttrib(
-			context,
-			attributeLocation,
-			0,
-			0,
-			0,
-			4,
-			GCM_VERTEX_DATA_TYPE_F32,
-			GCM_LOCATION_RSX);
-	}
+	UnbindInstanceAttributes(instanceSlots);
 
 	rsxFlushBuffer(context);
 }
@@ -3074,6 +3039,7 @@ void CGCMRenderer::BindVertexAttributes(
 	}
 
 	const CUtlVector<VertexAttribute_t>& attributes = pLayout->GetAttributes();
+	uint32 usedSlots = 0;
 	for (int32 attributeIndex = 0;
 		attributeIndex < attributes.Count();
 		attributeIndex++)
@@ -3145,6 +3111,39 @@ void CGCMRenderer::BindVertexAttributes(
 			uint8(components),
 			dataType,
 			GCM_LOCATION_RSX);
+		usedSlots |= 1u << attributeLocation;
+	}
+
+	UnbindVertexAttributes(m_BoundAttributeSlots & ~usedSlots);
+	m_BoundAttributeSlots = usedSlots;
+}
+
+void CGCMRenderer::UnbindVertexAttributes(uint32 slots)
+{
+	for (uint32 i = 0; (slots >> i) != 0; i++)
+	{
+		if ((slots & (1u << i)) == 0) continue;
+
+		rsxBindVertexArrayAttrib(
+			context,
+			uint8(i),
+			0,
+			0,
+			0,
+			0,
+			GCM_VERTEX_DATA_TYPE_F32,
+			GCM_LOCATION_RSX);
+	}
+}
+
+void CGCMRenderer::UnbindInstanceAttributes(uint32 instanceSlots)
+{
+	UnbindVertexAttributes(instanceSlots);
+
+	if ((m_BoundAttributeSlots & instanceSlots) != 0)
+	{
+		m_BoundAttributeSlots &= ~instanceSlots;
+		m_StateDirtyFlags = m_StateDirtyFlags | StateDirtyFlags_t::VertexBuffer;
 	}
 }
 
@@ -3354,6 +3353,7 @@ void CGCMRenderer::RestorePipelineState()
 	SetCullMode(m_CullMode);
 
 	m_StateDirtyFlags = StateDirtyFlags_t::All;
+	m_BoundAttributeSlots = uint32(-1);
 	m_hVertexConstantsProgram = 0;
 	m_IsTextureCacheDirty = true;
 	m_IsVertexCacheDirty = true;

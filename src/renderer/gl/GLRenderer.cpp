@@ -53,6 +53,7 @@ CGLRenderer::CGLRenderer() :
 	m_MaxFrameLatency(s_DefaultMaxFrameLatency),
 	m_TargetHeight(0),
 	m_InstanceBufferIndex(0),
+	m_BoundAttributeSlots(0),
 	m_MaxAnisoLevel(1.0f),
 	m_hIntermediateTarget(0),
 	m_IntermediateWidth(0),
@@ -133,6 +134,7 @@ bool CGLRenderer::Init(const RendererDesc_t& rendererDesc)
 	GLuint defaultVAO = 0;
 	glGenVertexArrays(1, &defaultVAO);
 	glBindVertexArray(defaultVAO);
+	m_BoundAttributeSlots = 0;
 
 	m_Viewport.m_X = 0.0f;
 	m_Viewport.m_Y = 0.0f;
@@ -2195,6 +2197,7 @@ void CGLRenderer::DrawInstanced(
 
 	ApplyVertexConstants(hProgram);
 	ApplyFragmentConstants(hProgram);
+	FlushPipelineState();
 
 	const CUtlVector<VertexAttribute_t>& attributes =
 		pInstanceLayout->GetAttributes();
@@ -2229,6 +2232,7 @@ void CGLRenderer::DrawInstanced(
 			pMatrices[0].m_Data);
 	}
 
+	uint32 instanceSlots = 0;
 	for (int32 i = 0; i < attributes.Count(); i++)
 	{
 		const VertexAttribute_t& attribute = attributes[i];
@@ -2246,9 +2250,8 @@ void CGLRenderer::DrawInstanced(
 			int32(pInstanceLayout->GetStride()),
 			reinterpret_cast<void*>(uint64(attribute.m_Offset)));
 		glVertexAttribDivisor(loc, 1);
+		instanceSlots |= 1u << loc;
 	}
-
-	FlushPipelineState();
 
 	glDrawArraysInstanced(
 		GL_TRIANGLES,
@@ -2259,20 +2262,7 @@ void CGLRenderer::DrawInstanced(
 	m_InstanceBufferIndex =
 		(m_InstanceBufferIndex + 1) % s_MaxInstanceStagingBuffers;
 
-	for (int32 i = 0; i < attributes.Count(); i++)
-	{
-		const VertexAttribute_t& attribute = attributes[i];
-		if (attribute.m_Name.IsEmpty()) continue;
-		uint32 semanticLoc =
-			GetVertexSemanticAttributeIndex(attribute.m_VertexSemantic);
-		int32 loc = semanticLoc != 0xFFFFFFFFu
-			? static_cast<int32>(semanticLoc)
-			: static_cast<int32>(attribute.m_Location);
-		if (loc >= 0)
-		{
-			glVertexAttribDivisor(loc, 0);
-		}
-	}
+	UnbindInstanceAttributes(instanceSlots);
 }
 
 void CGLRenderer::DrawIndexedInstanced(
@@ -2294,6 +2284,19 @@ void CGLRenderer::DrawIndexedInstanced(
 
 	ApplyVertexConstants(hProgram);
 	ApplyFragmentConstants(hProgram);
+
+	int32 indexBufferIndex = m_BufferResources.Find(
+		m_PipelineState.m_hIndexBuffer);
+	if (indexBufferIndex == m_BufferResources.InvalidIndex()) return;
+
+	const BufferResource_t& indexResource =
+		m_BufferResources.Element(indexBufferIndex);
+	const uint64 indexOffset = m_PipelineState.m_IndexOffset +
+		uint64(startIndex) * GetIndexSize(indexResource.m_IndexFormat);
+
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexResource.m_hID);
+
+	FlushPipelineState();
 
 	const CUtlVector<VertexAttribute_t>& attributes =
 		pInstanceLayout->GetAttributes();
@@ -2354,6 +2357,7 @@ void CGLRenderer::DrawIndexedInstanced(
 			pScratch);
 	}
 
+	uint32 instanceSlots = 0;
 	for (int32 i = 0; i < attributes.Count(); i++)
 	{
 		const VertexAttribute_t& attribute = attributes[i];
@@ -2371,19 +2375,8 @@ void CGLRenderer::DrawIndexedInstanced(
 			int32(instanceStride),
 			reinterpret_cast<void*>(uint64(attribute.m_Offset)));
 		glVertexAttribDivisor(loc, 1);
+		instanceSlots |= 1u << loc;
 	}
-
-	int32 indexBufferIndex = m_BufferResources.Find(
-		m_PipelineState.m_hIndexBuffer);
-	if (indexBufferIndex == m_BufferResources.InvalidIndex()) return;
-	const BufferResource_t& indexResource =
-		m_BufferResources.Element(indexBufferIndex);
-	const uint64 indexOffset = m_PipelineState.m_IndexOffset +
-		uint64(startIndex) * GetIndexSize(indexResource.m_IndexFormat);
-
-	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexResource.m_hID);
-
-	FlushPipelineState();
 
 	glDrawElementsInstanced(
 		GL_TRIANGLES,
@@ -2397,21 +2390,7 @@ void CGLRenderer::DrawIndexedInstanced(
 	m_InstanceBufferIndex =
 		(m_InstanceBufferIndex + 1) % s_MaxInstanceStagingBuffers;
 
-	for (int32 i = 0; i < attributes.Count(); i++)
-	{
-		const VertexAttribute_t& attribute = attributes[i];
-		if (attribute.m_Name.IsEmpty()) continue;
-
-		uint32 semanticLoc =
-			GetVertexSemanticAttributeIndex(attribute.m_VertexSemantic);
-		int32 loc = semanticLoc != 0xFFFFFFFFu
-			? static_cast<int32>(semanticLoc)
-			: static_cast<int32>(attribute.m_Location);
-		if (loc >= 0)
-		{
-			glVertexAttribDivisor(loc, 0);
-		}
-	}
+	UnbindInstanceAttributes(instanceSlots);
 }
 
 uint32 CGLRenderer::GetVertexSemanticAttributeIndex(
@@ -2479,6 +2458,7 @@ void CGLRenderer::BindVertexAttributes(
 	const CUtlVector<VertexAttribute_t>& attributes = pLayout->GetAttributes();
 	ProgramResource_t& programResource = m_ProgramResources.Element(programIndex);
 
+	uint32 usedSlots = 0;
 	for (int32 attributeIndex = 0;
 		attributeIndex < attributes.Count();
 		attributeIndex++)
@@ -2499,7 +2479,13 @@ void CGLRenderer::BindVertexAttributes(
 			loc = static_cast<GLint>(semanticLoc);
 		}
 
-		glEnableVertexAttribArray(static_cast<GLuint>(loc));
+		const uint32 slotBit = 1u << loc;
+		if ((m_BoundAttributeSlots & slotBit) == 0)
+		{
+			glEnableVertexAttribArray(static_cast<GLuint>(loc));
+		}
+
+		usedSlots |= slotBit;
 
 		GLint components;
 		GLenum dataType;
@@ -2556,6 +2542,17 @@ void CGLRenderer::BindVertexAttributes(
 			reinterpret_cast<const void*>(
 				static_cast<uintptr_t>(attributeOffset)));
 	}
+
+	const uint32 staleSlots = m_BoundAttributeSlots & ~usedSlots;
+	for (uint32 loc = 0; (staleSlots >> loc) != 0; loc++)
+	{
+		if ((staleSlots & (1u << loc)) != 0)
+		{
+			glDisableVertexAttribArray(loc);
+		}
+	}
+
+	m_BoundAttributeSlots = usedSlots;
 }
 
 void CGLRenderer::FlushProgramState()
@@ -2574,6 +2571,24 @@ void CGLRenderer::FlushProgramState()
 	}
 
 	glUseProgram(m_ProgramResources.Element(programIndex).m_hID);
+}
+
+void CGLRenderer::UnbindInstanceAttributes(uint32 instanceSlots)
+{
+	for (uint32 loc = 0; (instanceSlots >> loc) != 0; loc++)
+	{
+		if ((instanceSlots & (1u << loc)) != 0)
+		{
+			glVertexAttribDivisor(loc, 0);
+			glDisableVertexAttribArray(loc);
+		}
+	}
+
+	if ((m_BoundAttributeSlots & instanceSlots) != 0)
+	{
+		m_BoundAttributeSlots &= ~instanceSlots;
+		m_StateDirtyFlags = m_StateDirtyFlags | StateDirtyFlags_t::VertexBuffer;
+	}
 }
 
 void CGLRenderer::DestroyMultisampleTarget()

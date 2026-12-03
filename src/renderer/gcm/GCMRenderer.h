@@ -273,10 +273,13 @@ protected:
 	ShaderProgramHandle m_hVertexConstantsProgram;
 
 	int32 m_BaseVertex;
+	uint32 m_BoundAttributeSlots;
 
 	bool m_IsTextureCacheDirty;
 	bool m_IsVertexCacheDirty;
 
+	void UnbindVertexAttributes(uint32 slots);
+	void UnbindInstanceAttributes(uint32 instanceSlots);
 	void SetBaseVertex(int32 baseVertex);
 	void InvalidateCachesIfDirty();
 
