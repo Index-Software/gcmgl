@@ -176,23 +176,17 @@ GCMPostProcessState_t CGCMPostProcessingRenderer::InitState(
 	state.m_OffscreenColorAlloc = staticHeap.Alloc(
 		display_height * color_pitch,
 		64);
-	state.m_OffscreenDepthAlloc = staticHeap.Alloc(
-		display_height * depth_pitch,
-		64);
-	if (!state.m_OffscreenColorAlloc.m_pPtr || !state.m_OffscreenDepthAlloc.m_pPtr)
+	if (!state.m_OffscreenColorAlloc.m_pPtr)
 	{
 		return state;
 	}
 	state.m_pOffscreenColor = state.m_OffscreenColorAlloc.m_pPtr;
-	state.m_pOffscreenDepth = state.m_OffscreenDepthAlloc.m_pPtr;
 
 	memset(state.m_pOffscreenColor, 0, display_height * color_pitch);
-	memset(state.m_pOffscreenDepth, 0, display_height * depth_pitch);
 
 	__sync_synchronize();
 
 	state.m_OffscreenColorOffset = state.m_OffscreenColorAlloc.m_Offset;
-	state.m_OffscreenDepthOffset = state.m_OffscreenDepthAlloc.m_Offset;
 
 	state.m_QuadVerticesAlloc = staticHeap.Alloc(4 * 2 * sizeof(float32), 64);
 	if (!state.m_QuadVerticesAlloc.m_pPtr)
@@ -252,11 +246,6 @@ void CGCMPostProcessingRenderer::ShutdownState(
 	{
 		staticHeap.Free(state.m_OffscreenColorAlloc);
 		state.m_pOffscreenColor = GCMGL_NULL;
-	}
-	if (state.m_pOffscreenDepth)
-	{
-		staticHeap.Free(state.m_OffscreenDepthAlloc);
-		state.m_pOffscreenDepth = GCMGL_NULL;
 	}
 	if (state.m_pQuadVertices)
 	{

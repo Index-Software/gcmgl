@@ -273,6 +273,10 @@ bool CGCMRenderer::Init(const RendererDesc_t& rendererDesc)
 	{
 		EnableZcull();
 	}
+	else
+	{
+		Warning("[CGCMRenderer] Failed to bind Z-cull to the depth buffer\n");
+	}
 
 	m_Viewport.m_X = 0.0f;
 	m_Viewport.m_Y = 0.0f;
