@@ -30,6 +30,9 @@
 #include "spu/SPUBatchTransformManager.h"
 #endif // PS3_SPU_ENABLED
 
+static const uint32 s_SRGBWriteLabelIndex = 253;
+static const uint8 s_SRGBWriteTextureSlot = 6;
+
 static uint32 GetSwizzledTexelIndex(uint32 x, uint32 y, uint32 log2Size)
 {
 	uint32 index = 0;
@@ -2335,13 +2338,13 @@ void CGCMRenderer::ApplyVertexConstants(ShaderProgramHandle hProgram)
 
 			if (!pConst)
 			{
-				if (constCacheIndex == constCache.InvalidIndex())
+				/*if (constCacheIndex == constCache.InvalidIndex())
 				{
 					Warning(
 						"[CGCMRenderer] Const: %s not found in prog: %u\n",
 						uniformName.Get(),
 						hProgram);
-				}
+				}*/
 
 				continue;
 			}

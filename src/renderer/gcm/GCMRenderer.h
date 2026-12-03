@@ -279,8 +279,6 @@ protected:
 private:
 	static const uint32 s_MaxFrameLatency = 2;
 	static const uint32 s_FlipLabelIndex = 254;
-	static const uint32 s_SRGBWriteLabelIndex = 253;
-	static const uint8 s_SRGBWriteTextureSlot = 6;
 	static const uint32 s_MaxMSAASampleCount = 2;
 	static const uint8 s_MultisampleDepthTileIndex = 1;
 
