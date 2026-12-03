@@ -562,12 +562,14 @@ void CGLBatchRenderer::DrawIndexedBatchedChunk(
 	const CVertexLayout* pVertexLayout = m_PipelineState.m_pVertexLayout;
 	const char* pSrcVertexData = reinterpret_cast<const char*>(
 		m_BufferResources.Element(
-			m_BufferResources.Find(m_PipelineState.m_hVertexBuffer)).m_pPtr);
+			m_BufferResources.Find(m_PipelineState.m_hVertexBuffer)).m_pPtr) +
+		int64(baseVertex) * int32(pVertexLayout->GetStride());
 	const uint32* pSrcIndices = reinterpret_cast<const uint32*>(
 		reinterpret_cast<const char*>(
 			m_BufferResources.Element(
 				m_BufferResources.Find(m_PipelineState.m_hIndexBuffer)).m_pPtr) +
-		(uint64(startIndex) * sizeof(uint32)));
+		m_PipelineState.m_IndexOffset +
+		uint64(startIndex) * sizeof(uint32));
 	uint32 vertexStride = pVertexLayout->GetStride();
 	uint32 totalVertices = vertexCount * chunkSize;
 	uint32 totalIndices = indexCount * chunkSize;
@@ -581,6 +583,14 @@ void CGLBatchRenderer::DrawIndexedBatchedChunk(
 	if (vertexBufferIndex == m_BufferResources.InvalidIndex() ||
 		indexBufferIndex == m_BufferResources.InvalidIndex())
 	{
+		return;
+	}
+
+	if (m_BufferResources.Element(indexBufferIndex).m_IndexFormat !=
+		IndexFormat_t::UInt32)
+	{
+		Warning("[CGLBatchRenderer] Batched draws need 32 bit indices\n");
+
 		return;
 	}
 
@@ -622,7 +632,9 @@ void CGLBatchRenderer::DrawIndexedBatchedChunk(
 			stagingIndexBuffer.m_Data.Base(),
 			stagingIndexBuffer.m_hID,
 			GL_ELEMENT_ARRAY_BUFFER,
-			false
+			false,
+			false,
+			IndexFormat_t::UInt32
 		};
 		m_BufferResources.Insert(
 			stagingIndexBuffer.m_hBuffer,
@@ -758,7 +770,9 @@ void CGLBatchRenderer::DrawIndexedBatchedChunk(
 		stagingIndexBuffer.m_Data.Base(),
 		stagingIndexBuffer.m_hID,
 		GL_ELEMENT_ARRAY_BUFFER,
-		false
+		false,
+		false,
+		IndexFormat_t::UInt32
 	};
 	m_BufferResources.Insert(
 		stagingIndexBuffer.m_hBuffer,

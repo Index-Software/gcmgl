@@ -818,12 +818,14 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 	const CVertexLayout* pVertexLayout = m_PipelineState.m_pVertexLayout;
 	const char* pSrcVertexData = reinterpret_cast<const char*>(
 		m_BufferResources.Element(
-			m_BufferResources.Find(m_PipelineState.m_hVertexBuffer)).m_pPtr);
+			m_BufferResources.Find(m_PipelineState.m_hVertexBuffer)).m_pPtr) +
+		int64(baseVertex) * int32(pVertexLayout->GetStride());
 	const uint32* pSrcIndices = reinterpret_cast<const uint32*>(
 		reinterpret_cast<const char*>(
 			m_BufferResources.Element(
 				m_BufferResources.Find(m_PipelineState.m_hIndexBuffer)).m_pPtr) +
-		(uint64(startIndex) * sizeof(uint32)));
+		m_PipelineState.m_IndexOffset +
+		uint64(startIndex) * sizeof(uint32));
 	uint32 vertexStride = pVertexLayout->GetStride();
 	uint32 totalVertices = vertexCount * chunkSize;
 	uint32 totalIndices = indexCount * chunkSize;
@@ -838,6 +840,14 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 	if (vertexBufferIndex == m_BufferResources.InvalidIndex() ||
 		indexBufferIndex == m_BufferResources.InvalidIndex())
 	{
+		return;
+	}
+
+	if (m_BufferResources.Element(indexBufferIndex).m_IndexFormat !=
+		IndexFormat_t::UInt32)
+	{
+		Warning("[CGCMBatchRenderer] Batched draws need 32 bit indices\n");
+
 		return;
 	}
 
@@ -920,7 +930,7 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 			chunkSize,
 			vertexStride,
 			vertexPosOffset,
-			baseVertex);
+			0);
 #ifdef GCMGL_DIAGNOSTICS
 		CNetPerfReporter::Add(
 			"spu_transform_begin_us",
@@ -942,7 +952,7 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 			for (uint32 j = 0; j < indexCount; j++)
 			{
 				pDstIndexData[i * indexCount + j] =
-					pSrcIndices[j] + uint32(baseVertex + int32(i * vertexCount));
+					pSrcIndices[j] + i * vertexCount;
 			}
 		}
 #ifdef GCMGL_DIAGNOSTICS
@@ -1067,7 +1077,9 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 	const BufferResource_t stagingIndexBufferResource = {
 		stagingIndexBuffer.m_pPtr,
 		stagingIndexBuffer.m_Alloc.m_Offset,
-		alignedIndexSize
+		alignedIndexSize,
+		RSXAllocation_t(),
+		IndexFormat_t::UInt32
 	};
 	m_BufferResources.Insert(
 		stagingIndexBuffer.m_hBuffer,

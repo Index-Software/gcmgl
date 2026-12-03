@@ -793,6 +793,13 @@ protected:
 		return m_NextHandle++;
 	}
 
+	static uint32 GetIndexSize(IndexFormat_t::Enum format)
+	{
+		return format == IndexFormat_t::UInt16
+			? uint32(sizeof(uint16))
+			: uint32(sizeof(uint32));
+	}
+
 	static uint32 GetMipLevelSize(uint32 size, uint32 level)
 	{
 		const uint32 levelSize = size >> level;

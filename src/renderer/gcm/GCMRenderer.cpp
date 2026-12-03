@@ -207,6 +207,7 @@ CGCMRenderer::CGCMRenderer() :
 	m_StagingIndex(0),
 	m_InstanceBufferIndex(0),
 	m_hVertexConstantsProgram(0),
+	m_BaseVertex(0),
 	m_IsTextureCacheDirty(true),
 	m_IsVertexCacheDirty(true),
 	m_MaxFrameLatency(s_MaxFrameLatency),
@@ -1370,7 +1371,8 @@ BufferHandle CGCMRenderer::CreateIndexBuffer(
 		rsxAllocation.m_pPtr,
 		rsxAllocation.m_Offset,
 		uint32(size),
-		rsxAllocation
+		rsxAllocation,
+		format
 	};
 	if (m_BufferResources.Insert(hBuffer, bufferResource) == -1)
 	{
@@ -1478,7 +1480,8 @@ void CGCMRenderer::DestroyBuffer(BufferHandle hBuffer)
 
 	for (int32 i = m_InstanceCache.Count() - 1; i >= 0; i--)
 	{
-		if (m_InstanceCache[i].m_hVertexBuffer == hBuffer)
+		if (m_InstanceCache[i].m_hVertexBuffer == hBuffer ||
+			m_InstanceCache[i].m_hIndexBuffer == hBuffer)
 		{
 			DestroyBuffer(m_InstanceCache[i].m_hExpandedBuffer);
 			DestroyBuffer(m_InstanceCache[i].m_hInstanceBuffer);
@@ -2568,6 +2571,7 @@ void CGCMRenderer::Draw(
 		}
 	}
 
+	SetBaseVertex(0);
 	FlushPipelineState();
 	InvalidateCachesIfDirty();
 
@@ -2617,19 +2621,24 @@ void CGCMRenderer::DrawIndexed(
 		return;
 	}
 
+	SetBaseVertex(baseVertex);
 	FlushPipelineState();
 	InvalidateCachesIfDirty();
 
-	uint32 indexOffset =
-		m_BufferResources.Element(indexBufferIndex).m_Offset +
-		(startIndex * uint32(sizeof(uint32))) +
+	const BufferResource_t& indexResource =
+		m_BufferResources.Element(indexBufferIndex);
+	const uint32 indexOffset =
+		indexResource.m_Offset +
+		(startIndex * GetIndexSize(indexResource.m_IndexFormat)) +
 		uint32(m_PipelineState.m_IndexOffset);
 	rsxDrawIndexArray(
 		context,
 		GCM_TYPE_TRIANGLES,
 		indexOffset,
 		indexCount,
-		GCM_INDEX_TYPE_32B,
+		indexResource.m_IndexFormat == IndexFormat_t::UInt16
+			? GCM_INDEX_TYPE_16B
+			: GCM_INDEX_TYPE_32B,
 		GCM_LOCATION_RSX);
 }
 
@@ -2686,6 +2695,7 @@ void CGCMRenderer::DrawInstanced(
 
 	__sync_synchronize();
 
+	SetBaseVertex(0);
 	FlushPipelineState();
 
 	ApplyVertexConstants(hProgram);
@@ -2770,12 +2780,23 @@ void CGCMRenderer::DrawIndexedInstanced(
 	const uint32 vertexStride = m_PipelineState.m_VertexStride;
 	if (!hVertexBuffer || !hIndexBuffer) return;
 
+	int32 indexBufferIndex = m_BufferResources.Find(hIndexBuffer);
+	if (indexBufferIndex == m_BufferResources.InvalidIndex()) return;
+
+	const IndexFormat_t::Enum indexFormat =
+		m_BufferResources.Element(indexBufferIndex).m_IndexFormat;
+	const uint64 indexOffset = m_PipelineState.m_IndexOffset +
+		uint64(startIndex) * GetIndexSize(indexFormat);
+
 	int32 cacheIndex = -1;
 	for (int32 i = 0; i < m_InstanceCache.Count(); i++)
 	{
 		const InstanceCache_t& instanceCache = m_InstanceCache[i];
 		if (instanceCache.m_pMatrices == pMatrices &&
 			instanceCache.m_hVertexBuffer == hVertexBuffer &&
+			instanceCache.m_hIndexBuffer == hIndexBuffer &&
+			instanceCache.m_IndexOffset == indexOffset &&
+			instanceCache.m_IndexCount == indexCount &&
 			instanceCache.m_InstanceCount == instanceCount)
 		{
 			cacheIndex = i;
@@ -2787,9 +2808,7 @@ void CGCMRenderer::DrawIndexedInstanced(
 	if (cacheIndex == -1)
 	{
 		int32 vertexBufferIndex = m_BufferResources.Find(hVertexBuffer);
-		int32 indexBufferIndex = m_BufferResources.Find(hIndexBuffer);
-		if (vertexBufferIndex == m_BufferResources.InvalidIndex() ||
-			indexBufferIndex == m_BufferResources.InvalidIndex()) return;
+		if (vertexBufferIndex == m_BufferResources.InvalidIndex()) return;
 
 		const uint32 expandedSize = instanceCount * indexCount * vertexStride;
 		const uint32 alignedSize = (expandedSize + 4096 + 127) & ~127;
@@ -2799,16 +2818,23 @@ void CGCMRenderer::DrawIndexedInstanced(
 
 		const uint8* pSrc = reinterpret_cast<const uint8*>(
 			m_BufferResources.Element(vertexBufferIndex).m_pPtr);
-		const uint32* pIndices = reinterpret_cast<const uint32*>(
-			m_BufferResources.Element(indexBufferIndex).m_pPtr);
+		const uint8* pIndexData = reinterpret_cast<const uint8*>(
+			m_BufferResources.Element(
+				m_BufferResources.Find(hIndexBuffer)).m_pPtr) + indexOffset;
+		const uint16* pShortIndices =
+			reinterpret_cast<const uint16*>(pIndexData);
+		const uint32* pIndices = reinterpret_cast<const uint32*>(pIndexData);
 		uint8* pDst = reinterpret_cast<uint8*>(pExpanded);
 		for (uint32 i = 0; i < instanceCount; i++)
 		{
 			for (uint32 j = 0; j < indexCount; j++)
 			{
+				const uint32 index = indexFormat == IndexFormat_t::UInt16
+					? pShortIndices[j]
+					: pIndices[j];
 				memcpy(
 					pDst + (i * indexCount + j) * vertexStride,
-					pSrc + pIndices[j] * vertexStride,
+					pSrc + index * vertexStride,
 					vertexStride);
 			}
 		}
@@ -2820,6 +2846,7 @@ void CGCMRenderer::DrawIndexedInstanced(
 		expandedResource.m_Offset = expandedAlloc.m_Offset;
 		expandedResource.m_Size = expandedSize;
 		expandedResource.m_Alloc = expandedAlloc;
+		expandedResource.m_IndexFormat = IndexFormat_t::UInt32;
 		const BufferHandle hExpanded = AllocHandle();
 		m_BufferResources.Insert(hExpanded, expandedResource);
 
@@ -2851,14 +2878,18 @@ void CGCMRenderer::DrawIndexedInstanced(
 		instanceDataResource.m_Offset = instanceDataAlloc.m_Offset;
 		instanceDataResource.m_Size = instanceDataSize;
 		instanceDataResource.m_Alloc = instanceDataAlloc;
+		instanceDataResource.m_IndexFormat = IndexFormat_t::UInt32;
 		const BufferHandle hInstanceBuffer = AllocHandle();
 		m_BufferResources.Insert(hInstanceBuffer, instanceDataResource);
 
 		InstanceCache_t instanceCache;
 		instanceCache.m_pMatrices = pMatrices;
 		instanceCache.m_hVertexBuffer = hVertexBuffer;
+		instanceCache.m_hIndexBuffer = hIndexBuffer;
 		instanceCache.m_hExpandedBuffer = hExpanded;
 		instanceCache.m_hInstanceBuffer = hInstanceBuffer;
+		instanceCache.m_IndexOffset = indexOffset;
+		instanceCache.m_IndexCount = indexCount;
 		instanceCache.m_InstanceCount = instanceCount;
 		cacheIndex = m_InstanceCache.AddToTail(instanceCache);
 	}
@@ -2879,8 +2910,11 @@ void CGCMRenderer::DrawIndexedInstanced(
 
 	const BufferHandle hOriginalVertexBuffer = m_PipelineState.m_hVertexBuffer;
 	m_PipelineState.m_hVertexBuffer = instanceCache.m_hExpandedBuffer;
+	m_StateDirtyFlags = m_StateDirtyFlags | StateDirtyFlags_t::VertexBuffer;
+	SetBaseVertex(0);
 	FlushPipelineState();
 	m_PipelineState.m_hVertexBuffer = hOriginalVertexBuffer;
+	m_StateDirtyFlags = m_StateDirtyFlags | StateDirtyFlags_t::VertexBuffer;
 	ApplyVertexConstants(hProgram);
 	ApplyFragmentConstants(hProgram);
 
@@ -3047,10 +3081,12 @@ void CGCMRenderer::BindVertexAttributes(
 		const VertexAttribute_t& attribute = attributes[attributeIndex];
 		if (attribute.m_Name.IsEmpty()) continue;
 
+		const uint32 stride =
+			vertexStride ? vertexStride : pLayout->GetStride();
 		void* pAttributePtr =
 			reinterpret_cast<char*>(
 				m_BufferResources.Element(vertexBufferIndex).m_pPtr) +
-			offset + attribute.m_Offset;
+			offset + attribute.m_Offset + m_BaseVertex * int32(stride);
 		uint32 attributeLocation = 0xFFFFFFFF;
 		uint32 attributeOffset;
 		uint32 components;
@@ -3105,11 +3141,19 @@ void CGCMRenderer::BindVertexAttributes(
 			attributeLocation,
 			0,
 			attributeOffset,
-			uint16(vertexStride ? vertexStride : pLayout->GetStride()),
+			uint16(stride),
 			uint8(components),
 			dataType,
 			GCM_LOCATION_RSX);
 	}
+}
+
+void CGCMRenderer::SetBaseVertex(int32 baseVertex)
+{
+	if (m_BaseVertex == baseVertex) return;
+
+	m_BaseVertex = baseVertex;
+	m_StateDirtyFlags = m_StateDirtyFlags | StateDirtyFlags_t::VertexBuffer;
 }
 
 void CGCMRenderer::InvalidateCachesIfDirty()

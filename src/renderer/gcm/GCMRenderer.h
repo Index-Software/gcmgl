@@ -220,6 +220,7 @@ protected:
 		uint32 m_Offset;
 		uint32 m_Size;
 		RSXAllocation_t m_Alloc;
+		IndexFormat_t::Enum m_IndexFormat;
 	};
 
 	void FreeBufferMemory(BufferResource_t& bufferResource);
@@ -254,8 +255,11 @@ protected:
 	{
 		const CMatrix4* m_pMatrices;
 		BufferHandle m_hVertexBuffer;
+		BufferHandle m_hIndexBuffer;
 		BufferHandle m_hExpandedBuffer;
 		BufferHandle m_hInstanceBuffer;
+		uint64 m_IndexOffset;
+		uint32 m_IndexCount;
 		uint32 m_InstanceCount;
 	};
 	CUtlVector<InstanceCache_t> m_InstanceCache;
@@ -268,9 +272,12 @@ protected:
 
 	ShaderProgramHandle m_hVertexConstantsProgram;
 
+	int32 m_BaseVertex;
+
 	bool m_IsTextureCacheDirty;
 	bool m_IsVertexCacheDirty;
 
+	void SetBaseVertex(int32 baseVertex);
 	void InvalidateCachesIfDirty();
 
 	void WaitPendingFrames();

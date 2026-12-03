@@ -206,6 +206,7 @@ protected:
 		uint32 m_Target;
 		bool m_IsAligned;
 		bool m_IsDirty;
+		IndexFormat_t::Enum m_IndexFormat;
 	};
 
 	struct StagingBuffer_t

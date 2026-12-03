@@ -1021,7 +1021,8 @@ BufferHandle CGLRenderer::CreateIndexBuffer(
 		id,
 		GL_ELEMENT_ARRAY_BUFFER,
 		true,
-		false
+		false,
+		format
 	};
 	if (m_BufferResources.Insert(hBuffer, bufferResource) == -1)
 	{
@@ -2141,8 +2142,6 @@ void CGLRenderer::DrawIndexed(
 		}
 	}
 
-	uint64 indexOffset =
-		m_PipelineState.m_IndexOffset + uint64(startIndex) * sizeof(uint32);
 	int32 indexBufferIndex = m_BufferResources.Find(
 		m_PipelineState.m_hIndexBuffer);
 	if (indexBufferIndex == m_BufferResources.InvalidIndex())
@@ -2154,17 +2153,23 @@ void CGLRenderer::DrawIndexed(
 		return;
 	}
 
-	glBindBuffer(
-		GL_ELEMENT_ARRAY_BUFFER,
-		m_BufferResources.Element(indexBufferIndex).m_hID);
+	const BufferResource_t& indexResource =
+		m_BufferResources.Element(indexBufferIndex);
+	const uint64 indexOffset = m_PipelineState.m_IndexOffset +
+		uint64(startIndex) * GetIndexSize(indexResource.m_IndexFormat);
+
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexResource.m_hID);
 
 	FlushPipelineState();
 
-	glDrawElements(
+	glDrawElementsBaseVertex(
 		GL_TRIANGLES,
 		static_cast<GLsizei>(indexCount),
-		GL_UNSIGNED_INT,
-		reinterpret_cast<void*>(static_cast<uintptr_t>(indexOffset)));
+		indexResource.m_IndexFormat == IndexFormat_t::UInt16
+			? GL_UNSIGNED_SHORT
+			: GL_UNSIGNED_INT,
+		reinterpret_cast<void*>(static_cast<uintptr_t>(indexOffset)),
+		baseVertex);
 }
 
 void CGLRenderer::DrawInstanced(
@@ -2371,17 +2376,22 @@ void CGLRenderer::DrawIndexedInstanced(
 	int32 indexBufferIndex = m_BufferResources.Find(
 		m_PipelineState.m_hIndexBuffer);
 	if (indexBufferIndex == m_BufferResources.InvalidIndex()) return;
-	glBindBuffer(
-		GL_ELEMENT_ARRAY_BUFFER,
-		m_BufferResources.Element(indexBufferIndex).m_hID);
+	const BufferResource_t& indexResource =
+		m_BufferResources.Element(indexBufferIndex);
+	const uint64 indexOffset = m_PipelineState.m_IndexOffset +
+		uint64(startIndex) * GetIndexSize(indexResource.m_IndexFormat);
+
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexResource.m_hID);
 
 	FlushPipelineState();
 
 	glDrawElementsInstanced(
 		GL_TRIANGLES,
 		int32(indexCount),
-		GL_UNSIGNED_INT,
-		reinterpret_cast<void*>(uint64(startIndex) * sizeof(uint32)),
+		indexResource.m_IndexFormat == IndexFormat_t::UInt16
+			? GL_UNSIGNED_SHORT
+			: GL_UNSIGNED_INT,
+		reinterpret_cast<void*>(static_cast<uintptr_t>(indexOffset)),
 		int32(scratchInstanceCount));
 
 	m_InstanceBufferIndex =
