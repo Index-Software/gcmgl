@@ -129,6 +129,8 @@ gcmgl is a C++ graphics library targeting PlayStation 3 (GCM) and Linux (x86_64,
 - `Float3`
 - `Float4`
 - `UByte4_Norm`
+- `Short4_Norm`
+- `Half2`
 
 ### VertexSemantic_t
 - `Unspecified`

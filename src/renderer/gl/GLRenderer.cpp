@@ -2523,6 +2523,18 @@ void CGLRenderer::BindVertexAttributes(
 				normalized = GL_TRUE;
 
 				break;
+			case VertexFormat_t::Short4_Norm:
+				components = 4;
+				dataType = GL_SHORT;
+				normalized = GL_TRUE;
+
+				break;
+			case VertexFormat_t::Half2:
+				components = 2;
+				dataType = GL_HALF_FLOAT;
+				normalized = GL_FALSE;
+
+				break;
 			default:
 				components = 3;
 				dataType = GL_FLOAT;

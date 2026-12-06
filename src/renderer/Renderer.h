@@ -186,7 +186,9 @@ struct VertexFormat_t
 		Float2 = 2,
 		Float3 = 3,
 		Float4 = 4,
-		UByte4_Norm = 5
+		UByte4_Norm = 5,
+		Short4_Norm = 6,
+		Half2 = 7
 	};
 };
 

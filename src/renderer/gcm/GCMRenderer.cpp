@@ -32,6 +32,8 @@
 
 static const uint32 s_SRGBWriteLabelIndex = 253;
 static const uint8 s_SRGBWriteTextureSlot = 6;
+static const uint8 s_VertexDataTypeS16Norm = 1;
+static const uint8 s_VertexDataTypeF16 = 3;
 
 static uint32 GetSwizzledTexelIndex(uint32 x, uint32 y, uint32 log2Size)
 {
@@ -3091,6 +3093,16 @@ void CGCMRenderer::BindVertexAttributes(
 			case VertexFormat_t::UByte4_Norm:
 				components = 4;
 				dataType = GCM_VERTEX_DATA_TYPE_U8;
+
+				break;
+			case VertexFormat_t::Short4_Norm:
+				components = 4;
+				dataType = s_VertexDataTypeS16Norm;
+
+				break;
+			case VertexFormat_t::Half2:
+				components = 2;
+				dataType = s_VertexDataTypeF16;
 
 				break;
 			default:
