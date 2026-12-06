@@ -34,6 +34,8 @@ static const uint32 s_SRGBWriteLabelIndex = 253;
 static const uint8 s_SRGBWriteTextureSlot = 6;
 static const uint8 s_VertexDataTypeS16Norm = 1;
 static const uint8 s_VertexDataTypeF16 = 3;
+static const uint32 s_VertexAttributeCount = 16;
+static const uint32 s_AllVertexAttributeSlots = (1u << s_VertexAttributeCount) - 1;
 
 static uint32 GetSwizzledTexelIndex(uint32 x, uint32 y, uint32 log2Size)
 {
@@ -528,7 +530,7 @@ void CGCMRenderer::BeginFrame()
 	m_HasPendingFrames = framesInFlight > 0 && m_FrameCount > 0;
 
 	m_StateDirtyFlags = StateDirtyFlags_t::All;
-	m_BoundAttributeSlots = uint32(-1);
+	m_BoundAttributeSlots = s_AllVertexAttributeSlots;
 	m_InstanceBufferIndex = 0;
 
 	m_IsTextureCacheDirty = true;
@@ -3132,7 +3134,7 @@ void CGCMRenderer::BindVertexAttributes(
 
 void CGCMRenderer::UnbindVertexAttributes(uint32 slots)
 {
-	for (uint32 i = 0; (slots >> i) != 0; i++)
+	for (uint32 i = 0; i < s_VertexAttributeCount; i++)
 	{
 		if ((slots & (1u << i)) == 0) continue;
 
@@ -3365,7 +3367,7 @@ void CGCMRenderer::RestorePipelineState()
 	SetCullMode(m_CullMode);
 
 	m_StateDirtyFlags = StateDirtyFlags_t::All;
-	m_BoundAttributeSlots = uint32(-1);
+	m_BoundAttributeSlots = s_AllVertexAttributeSlots;
 	m_hVertexConstantsProgram = 0;
 	m_IsTextureCacheDirty = true;
 	m_IsVertexCacheDirty = true;
