@@ -254,11 +254,11 @@ protected:
 	struct InstanceCache_t
 	{
 		const CMatrix4* m_pMatrices;
+		uint64 m_IndexOffset;
 		BufferHandle m_hVertexBuffer;
 		BufferHandle m_hIndexBuffer;
 		BufferHandle m_hExpandedBuffer;
 		BufferHandle m_hInstanceBuffer;
-		uint64 m_IndexOffset;
 		uint32 m_IndexCount;
 		uint32 m_InstanceCount;
 	};

@@ -212,6 +212,7 @@ CGCMRenderer::CGCMRenderer() :
 	m_InstanceBufferIndex(0),
 	m_hVertexConstantsProgram(0),
 	m_BaseVertex(0),
+	m_BoundAttributeSlots(0),
 	m_IsTextureCacheDirty(true),
 	m_IsVertexCacheDirty(true),
 	m_MaxFrameLatency(s_MaxFrameLatency),
@@ -2807,8 +2808,7 @@ void CGCMRenderer::DrawIndexedInstanced(
 		const uint8* pSrc = reinterpret_cast<const uint8*>(
 			m_BufferResources.Element(vertexBufferIndex).m_pPtr);
 		const uint8* pIndexData = reinterpret_cast<const uint8*>(
-			m_BufferResources.Element(
-				m_BufferResources.Find(hIndexBuffer)).m_pPtr) + indexOffset;
+			m_BufferResources.Element(indexBufferIndex).m_pPtr) + indexOffset;
 		const uint16* pShortIndices =
 			reinterpret_cast<const uint16*>(pIndexData);
 		const uint32* pIndices = reinterpret_cast<const uint32*>(pIndexData);
