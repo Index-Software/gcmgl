@@ -22,6 +22,47 @@
 
 static const uint32 s_DefaultMaxFrameLatency = 2;
 
+static bool HasExtension(const char* pName)
+{
+	GLint count = 0;
+	glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+	for (GLint i = 0; i < count; i++)
+	{
+		const GLubyte* pExtension = glGetStringi(
+			GL_EXTENSIONS,
+			static_cast<GLuint>(i));
+		if (pExtension && strcmp(
+			reinterpret_cast<const char*>(pExtension),
+			pName) == 0)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static GLenum GetPayloadInternalFormat(TextureFormat_t::Enum format)
+{
+	switch (format)
+	{
+		case TextureFormat_t::SARGB8:
+			return GL_SRGB8_ALPHA8;
+		case TextureFormat_t::ARGB8:
+			return GL_RGBA8;
+		case TextureFormat_t::BC1:
+			return GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
+		case TextureFormat_t::SBC1:
+			return GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT;
+		case TextureFormat_t::BC3:
+			return GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+		case TextureFormat_t::SBC3:
+			return GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT;
+		default:
+			return 0;
+	}
+}
+
 static uint32 CompileShaderFromSource(
 	GLenum shaderType,
 	const CFixedString& source)
@@ -50,6 +91,8 @@ CGLRenderer::CGLRenderer() :
 	m_StagingIndex(0),
 	m_pWindow(GCMGL_NULL),
 	m_IsVSync(false),
+	m_HasS3TC(false),
+	m_HasS3TCSRGB(false),
 	m_MaxFrameLatency(s_DefaultMaxFrameLatency),
 	m_TargetHeight(0),
 	m_InstanceBufferIndex(0),
@@ -117,6 +160,10 @@ bool CGLRenderer::Init(const RendererDesc_t& rendererDesc)
 		glfwMakeContextCurrent(m_pWindow);
 		glfwSwapInterval(rendererDesc.m_IsVSync ? 1 : 0);
 	}
+
+	m_HasS3TC = HasExtension("GL_EXT_texture_compression_s3tc");
+	m_HasS3TCSRGB = HasExtension("GL_EXT_texture_sRGB") ||
+		HasExtension("GL_EXT_texture_compression_s3tc_srgb");
 
 	// Anisotropy is an extension before GL 4.6, the query fails without it
 	glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &m_MaxAnisoLevel);
@@ -1363,6 +1410,13 @@ TextureHandle CGLRenderer::CreateTexture2D(
 	const void* pData,
 	bool generateMips)
 {
+	if (IsPayloadFormat(format))
+	{
+		Warning("[CGLRenderer] Use CreateTexture for payload formats\n");
+
+		return 0;
+	}
+
 	const bool hasMips = generateMips && pData && CanGenerateMips(format);
 	if (generateMips && !hasMips)
 	{
@@ -1477,6 +1531,13 @@ TextureHandle CGLRenderer::CreateTextureCube(
 	const void** ppFaces,
 	uint32 mipCount)
 {
+	if (IsPayloadFormat(format))
+	{
+		Warning("[CGLRenderer] Use CreateTexture for payload formats\n");
+
+		return 0;
+	}
+
 	GLuint id;
 	glGenTextures(1, &id);
 	glBindTexture(GL_TEXTURE_CUBE_MAP, id);
@@ -1590,6 +1651,132 @@ TextureHandle CGLRenderer::CreateTextureCube(
 		size,
 		format,
 		!isDepth
+	};
+	m_TextureResources.Insert(hTexture, textureResource);
+
+	return hTexture;
+}
+
+TextureHandle CGLRenderer::CreateTexture(
+	const TextureDesc_t& desc,
+	const void* pData,
+	uint32 dataSize)
+{
+	if (!ValidateTextureDesc(desc, pData, dataSize, "[CGLRenderer]"))
+	{
+		return 0;
+	}
+
+	const bool isCompressed = IsCompressedFormat(desc.m_Format);
+	if (isCompressed &&
+		(!m_HasS3TC ||
+		(IsSRGBFormat(desc.m_Format) && !m_HasS3TCSRGB)))
+	{
+		Warning("[CGLRenderer] S3TC texture compression is not supported\n");
+
+		return 0;
+	}
+
+	const bool isCube = desc.m_Kind == TextureKind_t::Cube;
+	const GLenum target = isCube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
+	const GLenum internalFormat = GetPayloadInternalFormat(desc.m_Format);
+	if (internalFormat == 0)
+	{
+		Warning("[CGLRenderer] No internal format for texture format %d\n",
+			static_cast<int32>(desc.m_Format));
+
+		return 0;
+	}
+
+	const uint32 faceCount = isCube ? 6 : 1;
+	const uint32 faceStride = GetTextureFaceStride(desc);
+	const uint8* pBytes = static_cast<const uint8*>(pData);
+
+	while (glGetError() != GL_NO_ERROR)
+	{
+	}
+
+	GLuint id;
+	glGenTextures(1, &id);
+	glBindTexture(target, id);
+
+	for (uint32 face = 0; face < faceCount; face++)
+	{
+		const uint8* pFace = pBytes + face * faceStride;
+		const GLenum faceTarget = isCube
+			? GL_TEXTURE_CUBE_MAP_POSITIVE_X + face
+			: GL_TEXTURE_2D;
+		uint32 levelOffset = 0;
+		for (uint32 level = 0; level < desc.m_MipCount; level++)
+		{
+			const GLsizei levelWidth = static_cast<GLsizei>(
+				GetMipLevelSize(desc.m_Width, level));
+			const GLsizei levelHeight = static_cast<GLsizei>(
+				GetMipLevelSize(desc.m_Height, level));
+			const uint32 levelSize = GetTextureLevelByteSize(
+				desc.m_Format,
+				desc.m_Width,
+				desc.m_Height,
+				level);
+
+			if (isCompressed)
+			{
+				glCompressedTexImage2D(
+					faceTarget,
+					static_cast<GLint>(level),
+					internalFormat,
+					levelWidth,
+					levelHeight,
+					0,
+					static_cast<GLsizei>(levelSize),
+					pFace + levelOffset);
+			}
+			else
+			{
+				glTexImage2D(
+					faceTarget,
+					static_cast<GLint>(level),
+					static_cast<GLint>(internalFormat),
+					levelWidth,
+					levelHeight,
+					0,
+					GL_BGRA,
+					GL_UNSIGNED_INT_8_8_8_8,
+					pFace + levelOffset);
+			}
+
+			levelOffset += levelSize;
+		}
+	}
+
+	glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
+	glTexParameteri(
+		target,
+		GL_TEXTURE_MAX_LEVEL,
+		static_cast<GLint>(desc.m_MipCount - 1));
+	glTexParameteri(
+		target,
+		GL_TEXTURE_MIN_FILTER,
+		desc.m_MipCount > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+	glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+	const GLenum error = glGetError();
+	if (error != GL_NO_ERROR)
+	{
+		Warning("[CGLRenderer] Failed to create texture, GL error %d\n", error);
+		glDeleteTextures(1, &id);
+
+		return 0;
+	}
+
+	const TextureHandle hTexture = AllocHandle();
+	const TextureResource_t textureResource = {
+		id,
+		target,
+		desc.m_Width,
+		desc.m_Height,
+		desc.m_Format,
+		isCube
 	};
 	m_TextureResources.Insert(hTexture, textureResource);
 

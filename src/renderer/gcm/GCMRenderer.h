@@ -132,6 +132,10 @@ public:
 		TextureFormat_t::Enum format,
 		const void** ppFaces = GCMGL_NULL,
 		uint32 mipCount = 1) GCMGL_OVERRIDE;
+	virtual TextureHandle CreateTexture(
+		const TextureDesc_t& desc,
+		const void* pData,
+		uint32 dataSize) GCMGL_OVERRIDE;
 	virtual void SetTexture(
 		TextureHandle hTexture,
 		uint32 slot,

@@ -10,6 +10,8 @@
 #include "dbg.h"
 #include "mathsfury/Maths.h"
 
+static const uint32 s_MaxTextureSize = 4096;
+
 CRenderer::CRenderer() :
 	m_StateDirtyFlags(StateDirtyFlags_t::All),
 	m_NextHandle(1)
@@ -437,4 +439,107 @@ UniformBlockLayoutHandle CRenderer::GetOrCreateUniformBlockLayout(
 	m_UniformLayoutCache.Insert(hProgram, programCache);
 
 	return hLayout;
+}
+
+bool CRenderer::ValidateTextureDesc(
+	const TextureDesc_t& desc,
+	const void* pData,
+	uint32 dataSize,
+	const char* pTag)
+{
+	if (desc.m_Kind != TextureKind_t::Texture2D &&
+		desc.m_Kind != TextureKind_t::Cube)
+	{
+		Warning("%s Unknown texture kind %d\n",
+			pTag,
+			static_cast<int32>(desc.m_Kind));
+
+		return false;
+	}
+
+	if (!IsPayloadFormat(desc.m_Format))
+	{
+		Warning("%s Texture format %d is not a payload format\n",
+			pTag,
+			static_cast<int32>(desc.m_Format));
+
+		return false;
+	}
+
+	if (desc.m_Width == 0 || desc.m_Height == 0 ||
+		desc.m_Width > s_MaxTextureSize ||
+		desc.m_Height > s_MaxTextureSize)
+	{
+		Warning("%s Invalid texture size %ux%u\n",
+			pTag,
+			desc.m_Width,
+			desc.m_Height);
+
+		return false;
+	}
+
+	if (desc.m_Kind == TextureKind_t::Cube && desc.m_Width != desc.m_Height)
+	{
+		Warning("%s Cubemap faces must be square, got %ux%u\n",
+			pTag,
+			desc.m_Width,
+			desc.m_Height);
+
+		return false;
+	}
+
+	if (desc.m_MipCount == 0 ||
+		desc.m_MipCount > GetFullMipCount(desc.m_Width, desc.m_Height))
+	{
+		Warning("%s Invalid mip count %u for %ux%u\n",
+			pTag,
+			desc.m_MipCount,
+			desc.m_Width,
+			desc.m_Height);
+
+		return false;
+	}
+
+	if (IsCompressedFormat(desc.m_Format) &&
+		(!CMaths::IsPowerOfTwo(desc.m_Width) ||
+		!CMaths::IsPowerOfTwo(desc.m_Height)))
+	{
+		Warning("%s Compressed textures need a power of two size, got %ux%u\n",
+			pTag,
+			desc.m_Width,
+			desc.m_Height);
+
+		return false;
+	}
+
+	if (desc.m_Kind == TextureKind_t::Cube &&
+		desc.m_MipCount > 1 &&
+		!CMaths::IsPowerOfTwo(desc.m_Width))
+	{
+		Warning("%s Mipmapped cubemaps need a power of two size, got %u\n",
+			pTag,
+			desc.m_Width);
+
+		return false;
+	}
+
+	if (!pData)
+	{
+		Warning("%s Texture data is null\n", pTag);
+
+		return false;
+	}
+
+	const uint32 payloadSize = GetTexturePayloadByteSize(desc);
+	if (dataSize < payloadSize)
+	{
+		Warning("%s Texture data is %u bytes, need %u\n",
+			pTag,
+			dataSize,
+			payloadSize);
+
+		return false;
+	}
+
+	return true;
 }

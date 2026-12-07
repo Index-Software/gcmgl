@@ -115,6 +115,47 @@ static void WriteSquareTextureLevel(
 	}
 }
 
+static void WriteSwizzledLevel(
+	const uint8* pSrc,
+	uint32 size,
+	CUtlVector<uint32>& spread,
+	uint8* pDst)
+{
+	spread.SetCount(static_cast<int32>(size));
+
+	uint32 value = 0;
+	for (uint32 i = 0; i < size; i++)
+	{
+		spread[static_cast<int32>(i)] = value;
+		value = ((value | 0xAAAAAAAAu) + 1) & 0x55555555u;
+	}
+
+	for (uint32 y = 0; y < size; y++)
+	{
+		const uint32 rowBits = spread[static_cast<int32>(y)] << 1;
+		for (uint32 x = 0; x < size; x++)
+		{
+			const uint32 dstIndex = spread[static_cast<int32>(x)] | rowBits;
+			memcpy(pDst + dstIndex * 4, pSrc + (y * size + x) * 4, 4);
+		}
+	}
+}
+
+static void WriteLinearLevel(
+	const uint8* pSrc,
+	uint32 width,
+	uint32 height,
+	uint32 pitch,
+	uint8* pDst)
+{
+	for (uint32 y = 0; y < height; y++)
+	{
+		memcpy(pDst, pSrc, width * 4);
+		pSrc += width * 4;
+		pDst += pitch;
+	}
+}
+
 static void WriteTextureLevel(
 	TextureFormat_t::Enum format,
 	const uint8* pSrc,
@@ -1676,6 +1717,13 @@ TextureHandle CGCMRenderer::CreateTexture2D(
 	const void* pData,
 	bool generateMips)
 {
+	if (IsPayloadFormat(format))
+	{
+		Warning("[CGCMRenderer] Use CreateTexture for payload formats\n");
+
+		return 0;
+	}
+
 	m_IsTextureCacheDirty = true;
 
 	const bool hasMips = generateMips && pData && CanGenerateMips(format);
@@ -1771,6 +1819,13 @@ TextureHandle CGCMRenderer::CreateTextureCube(
 	const void** ppFaces,
 	uint32 mipCount)
 {
+	if (IsPayloadFormat(format))
+	{
+		Warning("[CGCMRenderer] Use CreateTexture for payload formats\n");
+
+		return 0;
+	}
+
 	m_IsTextureCacheDirty = true;
 
 	const bool isSwizzled = CMaths::IsPowerOfTwo(size);
@@ -1841,6 +1896,96 @@ TextureHandle CGCMRenderer::CreateTextureCube(
 	return hTexture;
 }
 
+TextureHandle CGCMRenderer::CreateTexture(
+	const TextureDesc_t& desc,
+	const void* pData,
+	uint32 dataSize)
+{
+	if (!ValidateTextureDesc(desc, pData, dataSize, "[CGCMRenderer]"))
+	{
+		return 0;
+	}
+
+	m_IsTextureCacheDirty = true;
+
+	const bool isCube = desc.m_Kind == TextureKind_t::Cube;
+	const bool isCompressed = IsCompressedFormat(desc.m_Format);
+	const bool isSwizzled = isCompressed ||
+		(desc.m_Width == desc.m_Height && CMaths::IsPowerOfTwo(desc.m_Width));
+	const uint32 faceCount = isCube ? 6 : 1;
+	const uint32 srcFaceStride = GetTextureFaceStride(desc);
+
+	const uint32 pitch = desc.m_Width * 4;
+	uint32 rowCount = 0;
+	for (uint32 level = 0; level < desc.m_MipCount; level++)
+	{
+		rowCount += GetMipLevelSize(desc.m_Height, level);
+	}
+
+	const uint32 dstFaceStride = isSwizzled ? srcFaceStride : pitch * rowCount;
+	const uint32 textureBufferSize = dstFaceStride * faceCount;
+	RSXAllocation_t rsxAllocation = m_StaticHeap.Alloc(textureBufferSize, 128);
+	if (!rsxAllocation.m_pPtr)
+	{
+		Warning("[CGCMRenderer] Failed to allocate texture buffer memory\n");
+
+		return 0;
+	}
+
+	uint8* pTextureBuffer = reinterpret_cast<uint8*>(rsxAllocation.m_pPtr);
+	const uint8* pBytes = static_cast<const uint8*>(pData);
+	if (isCompressed)
+	{
+		memcpy(pTextureBuffer, pBytes, GetTexturePayloadByteSize(desc));
+	}
+	else
+	{
+		CUtlVector<uint32> spread;
+		for (uint32 face = 0; face < faceCount; face++)
+		{
+			const uint8* pSrc = pBytes + face * srcFaceStride;
+			uint8* pDst = pTextureBuffer + face * dstFaceStride;
+			for (uint32 level = 0; level < desc.m_MipCount; level++)
+			{
+				const uint32 levelWidth = GetMipLevelSize(desc.m_Width, level);
+				const uint32 levelHeight =
+					GetMipLevelSize(desc.m_Height, level);
+				if (isSwizzled)
+				{
+					WriteSwizzledLevel(pSrc, levelWidth, spread, pDst);
+					pDst += levelWidth * levelHeight * 4;
+				}
+				else
+				{
+					WriteLinearLevel(
+						pSrc, levelWidth, levelHeight, pitch, pDst);
+					pDst += pitch * levelHeight;
+				}
+
+				pSrc += levelWidth * levelHeight * 4;
+			}
+		}
+	}
+
+	uint32 textureOffset;
+	rsxAddressToOffset(pTextureBuffer, &textureOffset);
+
+	TextureResource_t textureResource;
+	textureResource.m_Alloc = rsxAllocation;
+	textureResource.m_pBuffer = pTextureBuffer;
+	textureResource.m_Offset = textureOffset;
+	textureResource.m_Width = desc.m_Width;
+	textureResource.m_Height = desc.m_Height;
+	textureResource.m_MipCount = desc.m_MipCount;
+	textureResource.m_Format = desc.m_Format;
+	textureResource.m_IsCubemap = isCube;
+	textureResource.m_IsSwizzled = isSwizzled;
+	const TextureHandle hTexture = m_NextHandle++;
+	m_TextureResources.Insert(hTexture, textureResource);
+
+	return hTexture;
+}
+
 void CGCMRenderer::SetTexture(
 	TextureHandle hTexture,
 	uint32 slot,
@@ -1884,9 +2029,24 @@ void CGCMRenderer::SetTexture(
 			texturePitch = (textureResource.m_Width * 4 + 63) & ~63;
 
 			break;
+		case TextureFormat_t::BC1:
+		case TextureFormat_t::SBC1:
+			gcmTextureFormat = GCM_TEXTURE_FORMAT_DXT1 | GCM_TEXTURE_FORMAT_LIN;
+			texturePitch = 0;
+
+			break;
+		case TextureFormat_t::BC3:
+		case TextureFormat_t::SBC3:
+			gcmTextureFormat =
+				GCM_TEXTURE_FORMAT_DXT45 | GCM_TEXTURE_FORMAT_LIN;
+			texturePitch = 0;
+
+			break;
 		case TextureFormat_t::RGB8:
 		case TextureFormat_t::RGBA8:
 		case TextureFormat_t::SRGBA8:
+		case TextureFormat_t::ARGB8:
+		case TextureFormat_t::SARGB8:
 		default:
 			gcmTextureFormat = GCM_TEXTURE_FORMAT_A8R8G8B8 | GCM_TEXTURE_FORMAT_LIN;
 			texturePitch = textureResource.m_Width * 4;
@@ -1952,7 +2112,8 @@ void CGCMRenderer::SetTexture(
 		gcmWrapMode = GCM_TEXTURE_MIRRORED_REPEAT;
 	}
 
-	const uint8 gamma = textureResource.m_Format == TextureFormat_t::SRGBA8
+	const bool isSRGB = IsSRGBFormat(textureResource.m_Format);
+	const uint8 gamma = isSRGB
 		? GCM_TEXTURE_GAMMA_R | GCM_TEXTURE_GAMMA_G | GCM_TEXTURE_GAMMA_B
 		: 0;
 
