@@ -1717,7 +1717,7 @@ TextureHandle CGCMRenderer::CreateTexture2D(
 	const void* pData,
 	bool generateMips)
 {
-	if (IsPayloadFormat(format))
+	if (CTextureLayout::IsPayloadFormat(format))
 	{
 		Warning("[CGCMRenderer] Use CreateTexture for payload formats\n");
 
@@ -1726,7 +1726,8 @@ TextureHandle CGCMRenderer::CreateTexture2D(
 
 	m_IsTextureCacheDirty = true;
 
-	const bool hasMips = generateMips && pData && CanGenerateMips(format);
+	const bool hasMips =
+		generateMips && pData && CTextureLayout::CanGenerateMips(format);
 	if (generateMips && !hasMips)
 	{
 		Warning("[CGCMRenderer] Mipmaps need RGB8, RGBA8 or SRGBA8 data\n");
@@ -1819,7 +1820,7 @@ TextureHandle CGCMRenderer::CreateTextureCube(
 	const void** ppFaces,
 	uint32 mipCount)
 {
-	if (IsPayloadFormat(format))
+	if (CTextureLayout::IsPayloadFormat(format))
 	{
 		Warning("[CGCMRenderer] Use CreateTexture for payload formats\n");
 
@@ -1909,11 +1910,12 @@ TextureHandle CGCMRenderer::CreateTexture(
 	m_IsTextureCacheDirty = true;
 
 	const bool isCube = desc.m_Kind == TextureKind_t::Cube;
-	const bool isCompressed = IsCompressedFormat(desc.m_Format);
+	const bool isCompressed =
+		CTextureLayout::IsCompressedFormat(desc.m_Format);
 	const bool isSwizzled = isCompressed ||
 		(desc.m_Width == desc.m_Height && CMaths::IsPowerOfTwo(desc.m_Width));
 	const uint32 faceCount = isCube ? 6 : 1;
-	const uint32 srcFaceStride = GetTextureFaceStride(desc);
+	const uint32 srcFaceStride = CTextureLayout::GetTextureFaceStride(desc);
 
 	const uint32 pitch = desc.m_Width * 4;
 	uint32 rowCount = 0;
@@ -1936,7 +1938,8 @@ TextureHandle CGCMRenderer::CreateTexture(
 	const uint8* pBytes = static_cast<const uint8*>(pData);
 	if (isCompressed)
 	{
-		memcpy(pTextureBuffer, pBytes, GetTexturePayloadByteSize(desc));
+		memcpy(pTextureBuffer, pBytes,
+			CTextureLayout::GetTexturePayloadByteSize(desc));
 	}
 	else
 	{
@@ -2112,7 +2115,7 @@ void CGCMRenderer::SetTexture(
 		gcmWrapMode = GCM_TEXTURE_MIRRORED_REPEAT;
 	}
 
-	const bool isSRGB = IsSRGBFormat(textureResource.m_Format);
+	const bool isSRGB = CTextureLayout::IsSRGBFormat(textureResource.m_Format);
 	const uint8 gamma = isSRGB
 		? GCM_TEXTURE_GAMMA_R | GCM_TEXTURE_GAMMA_G | GCM_TEXTURE_GAMMA_B
 		: 0;

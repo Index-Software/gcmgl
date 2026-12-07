@@ -1410,14 +1410,15 @@ TextureHandle CGLRenderer::CreateTexture2D(
 	const void* pData,
 	bool generateMips)
 {
-	if (IsPayloadFormat(format))
+	if (CTextureLayout::IsPayloadFormat(format))
 	{
 		Warning("[CGLRenderer] Use CreateTexture for payload formats\n");
 
 		return 0;
 	}
 
-	const bool hasMips = generateMips && pData && CanGenerateMips(format);
+	const bool hasMips =
+		generateMips && pData && CTextureLayout::CanGenerateMips(format);
 	if (generateMips && !hasMips)
 	{
 		Warning("[CGLRenderer] Mipmaps need RGB8, RGBA8 or SRGBA8 data\n");
@@ -1531,7 +1532,7 @@ TextureHandle CGLRenderer::CreateTextureCube(
 	const void** ppFaces,
 	uint32 mipCount)
 {
-	if (IsPayloadFormat(format))
+	if (CTextureLayout::IsPayloadFormat(format))
 	{
 		Warning("[CGLRenderer] Use CreateTexture for payload formats\n");
 
@@ -1667,10 +1668,11 @@ TextureHandle CGLRenderer::CreateTexture(
 		return 0;
 	}
 
-	const bool isCompressed = IsCompressedFormat(desc.m_Format);
+	const bool isCompressed =
+		CTextureLayout::IsCompressedFormat(desc.m_Format);
 	if (isCompressed &&
 		(!m_HasS3TC ||
-		(IsSRGBFormat(desc.m_Format) && !m_HasS3TCSRGB)))
+		(CTextureLayout::IsSRGBFormat(desc.m_Format) && !m_HasS3TCSRGB)))
 	{
 		Warning("[CGLRenderer] S3TC texture compression is not supported\n");
 
@@ -1689,7 +1691,7 @@ TextureHandle CGLRenderer::CreateTexture(
 	}
 
 	const uint32 faceCount = isCube ? 6 : 1;
-	const uint32 faceStride = GetTextureFaceStride(desc);
+	const uint32 faceStride = CTextureLayout::GetTextureFaceStride(desc);
 	const uint8* pBytes = static_cast<const uint8*>(pData);
 
 	while (glGetError() != GL_NO_ERROR)
@@ -1713,7 +1715,7 @@ TextureHandle CGLRenderer::CreateTexture(
 				GetMipLevelSize(desc.m_Width, level));
 			const GLsizei levelHeight = static_cast<GLsizei>(
 				GetMipLevelSize(desc.m_Height, level));
-			const uint32 levelSize = GetTextureLevelByteSize(
+			const uint32 levelSize = CTextureLayout::GetTextureLevelByteSize(
 				desc.m_Format,
 				desc.m_Width,
 				desc.m_Height,

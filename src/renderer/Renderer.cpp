@@ -10,8 +10,6 @@
 #include "dbg.h"
 #include "mathsfury/Maths.h"
 
-static const uint32 s_MaxTextureSize = 4096;
-
 CRenderer::CRenderer() :
 	m_StateDirtyFlags(StateDirtyFlags_t::All),
 	m_NextHandle(1)
@@ -457,7 +455,7 @@ bool CRenderer::ValidateTextureDesc(
 		return false;
 	}
 
-	if (!IsPayloadFormat(desc.m_Format))
+	if (!CTextureLayout::IsPayloadFormat(desc.m_Format))
 	{
 		Warning("%s Texture format %d is not a payload format\n",
 			pTag,
@@ -467,8 +465,8 @@ bool CRenderer::ValidateTextureDesc(
 	}
 
 	if (desc.m_Width == 0 || desc.m_Height == 0 ||
-		desc.m_Width > s_MaxTextureSize ||
-		desc.m_Height > s_MaxTextureSize)
+		desc.m_Width > CTextureLayout::s_MaxTextureSize ||
+		desc.m_Height > CTextureLayout::s_MaxTextureSize)
 	{
 		Warning("%s Invalid texture size %ux%u\n",
 			pTag,
@@ -489,7 +487,8 @@ bool CRenderer::ValidateTextureDesc(
 	}
 
 	if (desc.m_MipCount == 0 ||
-		desc.m_MipCount > GetFullMipCount(desc.m_Width, desc.m_Height))
+		desc.m_MipCount >
+			CTextureLayout::GetFullMipCount(desc.m_Width, desc.m_Height))
 	{
 		Warning("%s Invalid mip count %u for %ux%u\n",
 			pTag,
@@ -500,7 +499,7 @@ bool CRenderer::ValidateTextureDesc(
 		return false;
 	}
 
-	if (IsCompressedFormat(desc.m_Format) &&
+	if (CTextureLayout::IsCompressedFormat(desc.m_Format) &&
 		(!CMaths::IsPowerOfTwo(desc.m_Width) ||
 		!CMaths::IsPowerOfTwo(desc.m_Height)))
 	{
@@ -530,7 +529,7 @@ bool CRenderer::ValidateTextureDesc(
 		return false;
 	}
 
-	const uint32 payloadSize = GetTexturePayloadByteSize(desc);
+	const uint32 payloadSize = CTextureLayout::GetTexturePayloadByteSize(desc);
 	if (dataSize < payloadSize)
 	{
 		Warning("%s Texture data is %u bytes, need %u\n",
