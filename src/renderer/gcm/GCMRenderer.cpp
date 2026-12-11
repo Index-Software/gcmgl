@@ -1561,6 +1561,18 @@ void CGCMRenderer::UpdateBuffer(
 
 	BufferResource_t& bufferResource = m_BufferResources.Element(bufferIndex);
 	uint32 updateSize = (size == 0) ? bufferResource.m_Size : uint32(size);
+
+	if (offset + uint64(updateSize) > bufferResource.m_Size)
+	{
+		Error(
+			"[CGCMRenderer] UpdateBuffer range %llu+%llu exceeds buffer size %llu\n",
+			static_cast<unsigned long long>(offset),
+			static_cast<unsigned long long>(updateSize),
+			static_cast<unsigned long long>(bufferResource.m_Size));
+
+		return;
+	}
+
 	memcpy(
 		reinterpret_cast<uint8*>(bufferResource.m_pPtr) + offset,
 		pData,

@@ -1294,6 +1294,17 @@ void CGLRenderer::UpdateBuffer(
 	}
 
 	BufferResource_t& bufferResource = m_BufferResources.Element(bufferIndex);
+	if (offset + size > bufferResource.m_Size)
+	{
+		Error(
+			"[CGLRenderer] UpdateBuffer range %llu+%llu exceeds buffer size %llu\n",
+			static_cast<unsigned long long>(offset),
+			static_cast<unsigned long long>(size),
+			static_cast<unsigned long long>(bufferResource.m_Size));
+
+		return;
+	}
+
 	void* pDst = reinterpret_cast<uint8*>(bufferResource.m_pPtr) + offset;
 	memcpy(pDst, pData, static_cast<size_t>(size));
 
