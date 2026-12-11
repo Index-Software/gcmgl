@@ -78,6 +78,11 @@ public:
 		m_String.clear();
 	}
 
+	void Assign(const char* pStr, size_t length)
+	{
+		m_String.assign(pStr ? pStr : "", pStr ? length : 0);
+	}
+
 	CFixedString& operator=(const char* pStr)
 	{
 		m_String = pStr ? pStr : "";
