@@ -32,6 +32,11 @@ endif
 
 CFLAGS = $(OPT_FLAGS) -Wall -Wno-unused-but-set-variable -mcpu=cell -maltivec $(MACHDEP) $(INCLUDE) -DPLATFORM_PS3
 CXXFLAGS = $(CFLAGS) -std=c++98
+
+GCMGL_STATS ?= 0
+ifeq ($(GCMGL_STATS),1)
+	CFLAGS += -DGCMGL_STATS
+endif
 LDFLAGS = $(MACHDEP) -Wl,-Map,$@.map
 
 ifeq ($(EXAMPLE),Triangle)

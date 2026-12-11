@@ -25,12 +25,14 @@ bool CRSXHeap::Init(uint32 size)
 	}
 
 	rsxAddressToOffset(m_pBase, &m_BaseRSXOffset);
+	m_Size = size;
 
 	void* pMem = CUtlMemory::Alloc(sizeof(OffsetAllocator::Allocator));
 	if (!pMem)
 	{
 		rsxFree(m_pBase);
 		m_pBase = GCMGL_NULL;
+		m_Size = 0;
 
 		return false;
 	}
@@ -53,6 +55,40 @@ void CRSXHeap::Shutdown()
 		rsxFree(m_pBase);
 		m_pBase = GCMGL_NULL;
 	}
+
+	m_Size = 0;
+}
+
+uint32 CRSXHeap::GetSize() const
+{
+	return m_Size;
+}
+
+uint32 CRSXHeap::GetUsedSize() const
+{
+	if (!m_pAllocator)
+	{
+		return 0;
+	}
+
+	const OffsetAllocator::StorageReport report =
+		static_cast<OffsetAllocator::Allocator*>(m_pAllocator)
+			->storageReport();
+
+	return report.totalFreeSpace < m_Size
+		? m_Size - report.totalFreeSpace
+		: 0;
+}
+
+uint32 CRSXHeap::GetLargestFreeSize() const
+{
+	if (!m_pAllocator)
+	{
+		return 0;
+	}
+
+	return static_cast<OffsetAllocator::Allocator*>(
+		m_pAllocator)->storageReport().largestFreeRegion;
 }
 
 RSXAllocation_t CRSXHeap::Alloc(uint32 size, uint32 alignment)

@@ -89,6 +89,7 @@ public:
 	virtual void SetMSAASampleCount(uint32 sampleCount) GCMGL_OVERRIDE;
 	virtual uint32 GetMSAASampleCount() const GCMGL_OVERRIDE;
 	virtual uint32 GetMaxMSAASampleCount() const GCMGL_OVERRIDE;
+	virtual RendererMemoryStats_t GetMemoryStats() const GCMGL_OVERRIDE;
 
 	// Buffers
 	virtual BufferHandle CreateVertexBuffer(
@@ -321,6 +322,7 @@ private:
 	{
 		RSXAllocation_t m_Alloc;
 		void* m_pBuffer;
+		uint64 m_Size;
 		uint32 m_Offset;
 		uint32 m_Width;
 		uint32 m_Height;
@@ -330,9 +332,11 @@ private:
 		uint8 m_MaxAniso;
 		bool m_IsCubemap;
 		bool m_IsSwizzled;
+		bool m_IsRenderTarget;
 
 		TextureResource_t() :
 			m_pBuffer(GCMGL_NULL),
+			m_Size(0),
 			m_Offset(0),
 			m_Width(0),
 			m_Height(0),
@@ -341,7 +345,8 @@ private:
 			m_Format(TextureFormat_t::RGBA8),
 			m_MaxAniso(GCM_TEXTURE_MAX_ANISO_1),
 			m_IsCubemap(false),
-			m_IsSwizzled(false)
+			m_IsSwizzled(false),
+			m_IsRenderTarget(false)
 		{
 		}
 	};
@@ -353,6 +358,7 @@ private:
 		TextureHandle m_hDepthTexture;
 		uint32 m_Width;
 		uint32 m_Height;
+		uint64 m_Size;
 		bool m_IsCubemap;
 	};
 
@@ -416,6 +422,10 @@ private:
 	bool m_HasIntermediateFailed;
 	bool m_IsMultisampleDepthTiled;
 	bool m_IsMultisampleEnabled;
+	uint64 m_BufferBytes;
+	uint64 m_TextureBytes;
+	uint64 m_RenderTargetBytes;
+	uint64 m_MultisampleBytes;
 };
 
 #endif // GCM_RENDERER_H

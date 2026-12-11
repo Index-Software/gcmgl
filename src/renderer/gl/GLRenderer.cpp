@@ -63,6 +63,39 @@ static GLenum GetPayloadInternalFormat(TextureFormat_t::Enum format)
 	}
 }
 
+static uint32 GetTextureFormatBytesPerPixel(TextureFormat_t::Enum format)
+{
+	switch (format)
+	{
+		case TextureFormat_t::R8:
+			return 1;
+		case TextureFormat_t::RGB8:
+			return 3;
+		case TextureFormat_t::Depth16:
+			return 2;
+		default:
+			return 4;
+	}
+}
+
+static uint64 GetUploadedTextureByteSize(
+	TextureFormat_t::Enum format,
+	uint32 width,
+	uint32 height,
+	uint32 mipCount,
+	uint32 faceCount)
+{
+	const uint32 bytesPerPixel = GetTextureFormatBytesPerPixel(format);
+	uint64 size = 0;
+	for (uint32 level = 0; level < mipCount; level++)
+	{
+		size += uint64(CTextureLayout::GetMipLevelSize(width, level)) *
+			CTextureLayout::GetMipLevelSize(height, level) * bytesPerPixel;
+	}
+
+	return size * faceCount;
+}
+
 static uint32 CompileShaderFromSource(
 	GLenum shaderType,
 	const CFixedString& source)
@@ -107,7 +140,11 @@ CGLRenderer::CGLRenderer() :
 	m_hMultisampleDepthBuffer(0),
 	m_MSAASampleCount(1),
 	m_MaxMSAASampleCount(1),
-	m_IsIntermediateActive(false)
+	m_IsIntermediateActive(false),
+	m_BufferBytes(0),
+	m_TextureBytes(0),
+	m_RenderTargetBytes(0),
+	m_MultisampleBytes(0)
 {
 	for (int32 i = 0; i < s_MaxInstanceStagingBuffers; i++)
 	{
@@ -338,6 +375,11 @@ void CGLRenderer::Shutdown()
 			m_InstanceVertexBufferSizes[i] = 0;
 		}
 	}
+
+	m_BufferBytes = 0;
+	m_TextureBytes = 0;
+	m_RenderTargetBytes = 0;
+	m_MultisampleBytes = 0;
 
 	ClearShaderCache();
 }
@@ -573,6 +615,45 @@ RenderTargetHandle CGLRenderer::CreateRenderTarget(
 		}
 	}
 
+	uint64 renderTargetSize = 0;
+	if (hColorTexture != 0)
+	{
+		const int32 colorIndex = m_TextureResources.Find(hColorTexture);
+		if (colorIndex != m_TextureResources.InvalidIndex())
+		{
+			TextureResource_t& colorTextureResource =
+				m_TextureResources.Element(colorIndex);
+			colorTextureResource.m_IsRenderTarget = true;
+#ifdef GCMGL_STATS
+			if (m_TextureBytes >= colorTextureResource.m_Size)
+			{
+				GCMGL_STATS_SUB(m_TextureBytes, colorTextureResource.m_Size);
+			}
+			GCMGL_STATS_ADD(m_RenderTargetBytes, colorTextureResource.m_Size);
+#endif // GCMGL_STATS
+			renderTargetSize += colorTextureResource.m_Size;
+		}
+	}
+
+	if (hDepthTexture != 0)
+	{
+		const int32 depthIndex = m_TextureResources.Find(hDepthTexture);
+		if (depthIndex != m_TextureResources.InvalidIndex())
+		{
+			TextureResource_t& depthTextureResource =
+				m_TextureResources.Element(depthIndex);
+			depthTextureResource.m_IsRenderTarget = true;
+#ifdef GCMGL_STATS
+			if (m_TextureBytes >= depthTextureResource.m_Size)
+			{
+				GCMGL_STATS_SUB(m_TextureBytes, depthTextureResource.m_Size);
+			}
+			GCMGL_STATS_ADD(m_RenderTargetBytes, depthTextureResource.m_Size);
+#endif // GCMGL_STATS
+			renderTargetSize += depthTextureResource.m_Size;
+		}
+	}
+
 	GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 	if (status != GL_FRAMEBUFFER_COMPLETE)
 	{
@@ -591,6 +672,7 @@ RenderTargetHandle CGLRenderer::CreateRenderTarget(
 	renderTargetResource.m_Width = width;
 	renderTargetResource.m_Height = height;
 	renderTargetResource.m_IsCubemap = false;
+	renderTargetResource.m_Size = renderTargetSize;
 	m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource);
 
 	return hRenderTarget;
@@ -654,6 +736,45 @@ RenderTargetHandle CGLRenderer::CreateRenderTargetCube(
 		}
 	}
 
+	uint64 renderTargetSize = 0;
+	if (hColorTexture != 0)
+	{
+		const int32 colorIndex = m_TextureResources.Find(hColorTexture);
+		if (colorIndex != m_TextureResources.InvalidIndex())
+		{
+			TextureResource_t& colorTextureResource =
+				m_TextureResources.Element(colorIndex);
+			colorTextureResource.m_IsRenderTarget = true;
+#ifdef GCMGL_STATS
+			if (m_TextureBytes >= colorTextureResource.m_Size)
+			{
+				GCMGL_STATS_SUB(m_TextureBytes, colorTextureResource.m_Size);
+			}
+			GCMGL_STATS_ADD(m_RenderTargetBytes, colorTextureResource.m_Size);
+#endif // GCMGL_STATS
+			renderTargetSize += colorTextureResource.m_Size;
+		}
+	}
+
+	if (hDepthTexture != 0)
+	{
+		const int32 depthIndex = m_TextureResources.Find(hDepthTexture);
+		if (depthIndex != m_TextureResources.InvalidIndex())
+		{
+			TextureResource_t& depthTextureResource =
+				m_TextureResources.Element(depthIndex);
+			depthTextureResource.m_IsRenderTarget = true;
+#ifdef GCMGL_STATS
+			if (m_TextureBytes >= depthTextureResource.m_Size)
+			{
+				GCMGL_STATS_SUB(m_TextureBytes, depthTextureResource.m_Size);
+			}
+			GCMGL_STATS_ADD(m_RenderTargetBytes, depthTextureResource.m_Size);
+#endif // GCMGL_STATS
+			renderTargetSize += depthTextureResource.m_Size;
+		}
+	}
+
 	GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 	if (status != GL_FRAMEBUFFER_COMPLETE)
 	{
@@ -672,6 +793,7 @@ RenderTargetHandle CGLRenderer::CreateRenderTargetCube(
 	renderTargetResource.m_Width = size;
 	renderTargetResource.m_Height = size;
 	renderTargetResource.m_IsCubemap = true;
+	renderTargetResource.m_Size = renderTargetSize;
 	m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource);
 
 	return hRenderTarget;
@@ -684,6 +806,12 @@ void CGLRenderer::DestroyRenderTarget(RenderTargetHandle hRenderTarget)
 	{
 		const RenderTargetResource_t& renderTargetResource =
 			m_RenderTargetResources.Element(index);
+#ifdef GCMGL_STATS
+		if (m_RenderTargetBytes >= renderTargetResource.m_Size)
+		{
+			GCMGL_STATS_SUB(m_RenderTargetBytes, renderTargetResource.m_Size);
+		}
+#endif // GCMGL_STATS
 		glDeleteFramebuffers(1, &renderTargetResource.m_hFramebuffer);
 		if (renderTargetResource.m_hColorTexture != 0)
 		{
@@ -978,6 +1106,20 @@ uint32 CGLRenderer::GetMaxMSAASampleCount() const
 	return m_MaxMSAASampleCount;
 }
 
+RendererMemoryStats_t CGLRenderer::GetMemoryStats() const
+{
+#ifdef GCMGL_STATS
+	RendererMemoryStats_t memoryStats;
+	memoryStats.m_BufferBytes = m_BufferBytes;
+	memoryStats.m_TextureBytes = m_TextureBytes;
+	memoryStats.m_RenderTargetBytes = m_RenderTargetBytes;
+
+	return memoryStats;
+#else // GCMGL_STATS
+	return RendererMemoryStats_t();
+#endif // !GCMGL_STATS
+}
+
 BufferHandle CGLRenderer::CreateVertexBuffer(
 	const void* pData,
 	uint64 size,
@@ -1027,6 +1169,8 @@ BufferHandle CGLRenderer::CreateVertexBuffer(
 
 		return 0;
 	}
+
+	GCMGL_STATS_ADD(m_BufferBytes, size);
 
 	return hBuffer;
 }
@@ -1083,6 +1227,8 @@ BufferHandle CGLRenderer::CreateIndexBuffer(
 		return 0;
 	}
 
+	GCMGL_STATS_ADD(m_BufferBytes, size);
+
 	return hBuffer;
 }
 
@@ -1127,6 +1273,8 @@ BufferHandle CGLRenderer::CreateConstantBuffer(
 
 		return 0;
 	}
+
+	GCMGL_STATS_ADD(m_BufferBytes, size);
 
 	return hBuffer;
 }
@@ -1175,6 +1323,13 @@ void CGLRenderer::DestroyBuffer(BufferHandle hBuffer)
 	}
 
 	BufferResource_t& bufferResource = m_BufferResources.Element(bufferIndex);
+#ifdef GCMGL_STATS
+	if (m_BufferBytes >= bufferResource.m_Size)
+	{
+		GCMGL_STATS_SUB(m_BufferBytes, bufferResource.m_Size);
+	}
+#endif // GCMGL_STATS
+
 	if (bufferResource.m_hID)
 	{
 		glDeleteBuffers(1, &bufferResource.m_hID);
@@ -1512,16 +1667,25 @@ TextureHandle CGLRenderer::CreateTexture2D(
 			GL_LINEAR_MIPMAP_LINEAR);
 	}
 
+	const uint32 textureMipCount = hasMips
+		? GetFullMipCount(width, height)
+		: 1;
+	const uint64 textureSize = GetUploadedTextureByteSize(
+		format, width, height, textureMipCount, 1);
+
 	const TextureHandle hTexture = AllocHandle();
 	const TextureResource_t textureResource = {
+		textureSize,
 		id,
 		GL_TEXTURE_2D,
 		width,
 		height,
 		format,
+		false,
 		false
 	};
 	m_TextureResources.Insert(hTexture, textureResource);
+	GCMGL_STATS_ADD(m_TextureBytes, textureSize);
 
 	return hTexture;
 }
@@ -1644,16 +1808,25 @@ TextureHandle CGLRenderer::CreateTextureCube(
 		glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
 	}
 
+	const uint32 textureMipCount = mipCount > 1
+		? mipCount
+		: (isDepth ? 1 : GetFullMipCount(size, size));
+	const uint64 textureSize = GetUploadedTextureByteSize(
+		format, size, size, textureMipCount, 6);
+
 	const TextureHandle hTexture = AllocHandle();
 	const TextureResource_t textureResource = {
+		textureSize,
 		id,
 		GL_TEXTURE_CUBE_MAP,
 		size,
 		size,
 		format,
-		!isDepth
+		!isDepth,
+		false
 	};
 	m_TextureResources.Insert(hTexture, textureResource);
+	GCMGL_STATS_ADD(m_TextureBytes, textureSize);
 
 	return hTexture;
 }
@@ -1771,16 +1944,22 @@ TextureHandle CGLRenderer::CreateTexture(
 		return 0;
 	}
 
+	const uint64 textureSize =
+		uint64(CTextureLayout::GetTextureFaceByteSize(desc)) * faceCount;
+
 	const TextureHandle hTexture = AllocHandle();
 	const TextureResource_t textureResource = {
+		textureSize,
 		id,
 		target,
 		desc.m_Width,
 		desc.m_Height,
 		desc.m_Format,
-		isCube
+		isCube,
+		false
 	};
 	m_TextureResources.Insert(hTexture, textureResource);
+	GCMGL_STATS_ADD(m_TextureBytes, textureSize);
 
 	return hTexture;
 }
@@ -1936,6 +2115,16 @@ void CGLRenderer::DestroyTexture(TextureHandle hTexture)
 
 		return;
 	}
+
+#ifdef GCMGL_STATS
+	const TextureResource_t& textureResource =
+		m_TextureResources.Element(textureIndex);
+	if (!textureResource.m_IsRenderTarget &&
+		m_TextureBytes >= textureResource.m_Size)
+	{
+		GCMGL_STATS_SUB(m_TextureBytes, textureResource.m_Size);
+	}
+#endif // GCMGL_STATS
 
 	uint32 id = m_TextureResources.Element(textureIndex).m_hID;
 	if (id)
@@ -2299,6 +2488,9 @@ void CGLRenderer::Draw(
 		GL_TRIANGLES,
 		static_cast<GLint>(startVertex),
 		static_cast<GLsizei>(vertexCount));
+
+	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
+	GCMGL_STATS_ADD(m_Stats.m_Triangles, vertexCount / 3);
 }
 
 void CGLRenderer::DrawIndexed(
@@ -2361,6 +2553,9 @@ void CGLRenderer::DrawIndexed(
 			: GL_UNSIGNED_INT,
 		reinterpret_cast<void*>(static_cast<uintptr_t>(indexOffset)),
 		baseVertex);
+
+	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
+	GCMGL_STATS_ADD(m_Stats.m_Triangles, indexCount / 3);
 }
 
 void CGLRenderer::DrawInstanced(
@@ -2447,6 +2642,9 @@ void CGLRenderer::DrawInstanced(
 		0,
 		int32(vertexCount),
 		int32(instanceCount));
+
+	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
+	GCMGL_STATS_ADD(m_Stats.m_Triangles, uint64(vertexCount / 3) * instanceCount);
 
 	m_InstanceBufferIndex =
 		(m_InstanceBufferIndex + 1) % s_MaxInstanceStagingBuffers;
@@ -2575,6 +2773,9 @@ void CGLRenderer::DrawIndexedInstanced(
 			: GL_UNSIGNED_INT,
 		reinterpret_cast<void*>(static_cast<uintptr_t>(indexOffset)),
 		int32(scratchInstanceCount));
+
+	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
+	GCMGL_STATS_ADD(m_Stats.m_Triangles, uint64(indexCount / 3) * scratchInstanceCount);
 
 	m_InstanceBufferIndex =
 		(m_InstanceBufferIndex + 1) % s_MaxInstanceStagingBuffers;
@@ -2794,6 +2995,14 @@ void CGLRenderer::UnbindInstanceAttributes(uint32 instanceSlots)
 
 void CGLRenderer::DestroyMultisampleTarget()
 {
+#ifdef GCMGL_STATS
+	if (m_RenderTargetBytes >= m_MultisampleBytes)
+	{
+		GCMGL_STATS_SUB(m_RenderTargetBytes, m_MultisampleBytes);
+	}
+	m_MultisampleBytes = 0;
+#endif // GCMGL_STATS
+
 	if (m_hMultisampleFramebuffer != 0)
 	{
 		glDeleteFramebuffers(1, &m_hMultisampleFramebuffer);
@@ -2863,6 +3072,16 @@ bool CGLRenderer::CreateMultisampleTarget(
 
 		return false;
 	}
+
+#ifdef GCMGL_STATS
+	if (m_MultisampleBytes > 0 &&
+		m_RenderTargetBytes >= m_MultisampleBytes)
+	{
+		GCMGL_STATS_SUB(m_RenderTargetBytes, m_MultisampleBytes);
+	}
+	m_MultisampleBytes = uint64(width) * height * sampleCount * 8;
+	GCMGL_STATS_ADD(m_RenderTargetBytes, m_MultisampleBytes);
+#endif // GCMGL_STATS
 
 	return true;
 }

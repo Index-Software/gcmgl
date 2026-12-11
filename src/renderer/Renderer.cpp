@@ -12,7 +12,8 @@
 
 CRenderer::CRenderer() :
 	m_StateDirtyFlags(StateDirtyFlags_t::All),
-	m_NextHandle(1)
+	m_NextHandle(1),
+	m_Stats()
 {
 	m_PipelineState.m_IndexOffset = 0;
 	m_PipelineState.m_pVertexLayout = GCMGL_NULL;
@@ -34,6 +35,11 @@ float32 CRenderer::GetAspectRatio() const
 	if (height == 0) return 1.0f;
 
 	return float32(width) / float32(height);
+}
+
+const RendererStats_t& CRenderer::GetStats() const
+{
+	return m_Stats;
 }
 
 CVertexLayout::CVertexLayout() :

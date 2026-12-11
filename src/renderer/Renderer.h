@@ -274,6 +274,48 @@ struct PipelineState_t
 	bool operator==(const PipelineState_t& other) const;
 };
 
+struct RendererStats_t
+{
+	uint64 m_DrawCalls;
+	uint64 m_Triangles;
+
+	RendererStats_t() :
+		m_DrawCalls(0),
+		m_Triangles(0)
+	{
+	}
+};
+
+struct RendererMemoryStats_t
+{
+	uint64 m_BufferBytes;
+	uint64 m_TextureBytes;
+	uint64 m_RenderTargetBytes;
+	uint64 m_HeapUsedBytes;
+	uint64 m_HeapSizeBytes;
+	uint64 m_HeapLargestFreeBytes;
+
+	RendererMemoryStats_t() :
+		m_BufferBytes(0),
+		m_TextureBytes(0),
+		m_RenderTargetBytes(0),
+		m_HeapUsedBytes(0),
+		m_HeapSizeBytes(0),
+		m_HeapLargestFreeBytes(0)
+	{
+	}
+};
+
+#ifdef GCMGL_STATS
+#define GCMGL_STATS_ADD(target, value) ((target) += (value))
+#define GCMGL_STATS_SUB(target, value) ((target) -= (value))
+static const bool s_IsRendererStatsEnabled = true;
+#else // GCMGL_STATS
+#define GCMGL_STATS_ADD(target, value) ((void)0)
+#define GCMGL_STATS_SUB(target, value) ((void)0)
+static const bool s_IsRendererStatsEnabled = false;
+#endif // !GCMGL_STATS
+
 struct UniformBlockLayout_t
 {
 	CUtlVector<CFixedString> m_UniformNames;
@@ -516,6 +558,8 @@ public:
 	virtual void BeginFrame() = 0;
 	virtual void EndFrame() = 0;
 	virtual uint32 GetMaxFrameLatency() const = 0;
+	virtual const RendererStats_t& GetStats() const = 0;
+	virtual RendererMemoryStats_t GetMemoryStats() const = 0;
 
 	virtual void Clear(
 		uint32 clearFlags,
@@ -727,6 +771,7 @@ public:
 		const CFixedString& shaderName) GCMGL_OVERRIDE;
 	virtual void ClearShaderCache() GCMGL_OVERRIDE;
 	virtual float32 GetAspectRatio() const GCMGL_OVERRIDE;
+	virtual const RendererStats_t& GetStats() const GCMGL_OVERRIDE;
 
 	virtual void SetShaderProgram(ShaderProgramHandle hProgram) GCMGL_OVERRIDE;
 	virtual void SetVertexBuffer(
@@ -811,6 +856,7 @@ protected:
 		m_UniformLayoutCache;
 	StateDirtyFlags_t::Enum m_StateDirtyFlags;
 	uint32 m_NextHandle;
+	RendererStats_t m_Stats;
 };
 
 IRenderer* CreateRenderer();

@@ -266,7 +266,11 @@ CGCMRenderer::CGCMRenderer() :
 	m_IsIntermediateActive(false),
 	m_HasIntermediateFailed(false),
 	m_IsMultisampleDepthTiled(false),
-	m_IsMultisampleEnabled(false)
+	m_IsMultisampleEnabled(false),
+	m_BufferBytes(0),
+	m_TextureBytes(0),
+	m_RenderTargetBytes(0),
+	m_MultisampleBytes(0)
 {
 	memset(&m_PostProcessState, 0, sizeof(m_PostProcessState));
 	memset(&m_MultisampleSurface, 0, sizeof(m_MultisampleSurface));
@@ -532,6 +536,11 @@ void CGCMRenderer::Shutdown()
 
 	m_DynamicHeap.Shutdown();
 	m_StaticHeap.Shutdown();
+
+	m_BufferBytes = 0;
+	m_TextureBytes = 0;
+	m_RenderTargetBytes = 0;
+	m_MultisampleBytes = 0;
 
 	m_pHostAddr = GCMGL_NULL;
 	m_HostSize = 0;
@@ -812,7 +821,9 @@ RenderTargetHandle CGCMRenderer::CreateRenderTarget(
 			colorTextureResource.m_Height = height;
 			colorTextureResource.m_Format = colorFormat;
 			colorTextureResource.m_Alloc = colorAlloc;
+			colorTextureResource.m_Size = colorPitch * height;
 			colorTextureResource.m_IsCubemap = false;
+			colorTextureResource.m_IsRenderTarget = true;
 			m_TextureResources.Insert(hColorTexture, colorTextureResource);
 		}
 	}
@@ -848,7 +859,9 @@ RenderTargetHandle CGCMRenderer::CreateRenderTarget(
 			depthTextureResource.m_Height = height;
 			depthTextureResource.m_Format = depthFormat;
 			depthTextureResource.m_Alloc = depthAlloc;
+			depthTextureResource.m_Size = depthPitch * height;
 			depthTextureResource.m_IsCubemap = false;
+			depthTextureResource.m_IsRenderTarget = true;
 			m_TextureResources.Insert(hDepthTexture, depthTextureResource);
 		}
 	}
@@ -862,6 +875,15 @@ RenderTargetHandle CGCMRenderer::CreateRenderTarget(
 	renderTargetResource.m_Width = width;
 	renderTargetResource.m_Height = height;
 	renderTargetResource.m_IsCubemap = false;
+	renderTargetResource.m_Size = 0;
+	if (hColorTexture != 0)
+	{
+		renderTargetResource.m_Size += uint64(colorPitch) * height;
+	}
+	if (hDepthTexture != 0)
+	{
+		renderTargetResource.m_Size += uint64(depthPitch) * height;
+	}
 
 	memset(&renderTargetResource.m_Surface, 0, sizeof(gcmSurface));
 	
@@ -929,6 +951,7 @@ RenderTargetHandle CGCMRenderer::CreateRenderTarget(
 	renderTargetResource.m_Surface.x = 0;
 	renderTargetResource.m_Surface.y = 0;
 	m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource);
+	GCMGL_STATS_ADD(m_RenderTargetBytes, renderTargetResource.m_Size);
 
 	return hRenderTarget;
 }
@@ -969,7 +992,9 @@ RenderTargetHandle CGCMRenderer::CreateRenderTargetCube(
 			colorTextureResource.m_Height = size;
 			colorTextureResource.m_Format = colorFormat;
 			colorTextureResource.m_Alloc = colorAlloc;
+			colorTextureResource.m_Size = colorPitch * size * 6;
 			colorTextureResource.m_IsCubemap = true;
+			colorTextureResource.m_IsRenderTarget = true;
 			m_TextureResources.Insert(hColorTexture, colorTextureResource);
 		}
 	}
@@ -1005,7 +1030,9 @@ RenderTargetHandle CGCMRenderer::CreateRenderTargetCube(
 			depthTextureResource.m_Height = size;
 			depthTextureResource.m_Format = depthFormat;
 			depthTextureResource.m_Alloc = depthAlloc;
+			depthTextureResource.m_Size = depthPitch * size * 6;
 			depthTextureResource.m_IsCubemap = true;
+			depthTextureResource.m_IsRenderTarget = true;
 			m_TextureResources.Insert(hDepthTexture, depthTextureResource);
 		}
 	}
@@ -1019,6 +1046,15 @@ RenderTargetHandle CGCMRenderer::CreateRenderTargetCube(
 	renderTargetResource.m_Width = size;
 	renderTargetResource.m_Height = size;
 	renderTargetResource.m_IsCubemap = true;
+	renderTargetResource.m_Size = 0;
+	if (hColorTexture != 0)
+	{
+		renderTargetResource.m_Size += uint64(colorPitch) * size * 6;
+	}
+	if (hDepthTexture != 0)
+	{
+		renderTargetResource.m_Size += uint64(depthPitch) * size * 6;
+	}
 
 	memset(&renderTargetResource.m_Surface, 0, sizeof(gcmSurface));
 	
@@ -1094,6 +1130,7 @@ RenderTargetHandle CGCMRenderer::CreateRenderTargetCube(
 	renderTargetResource.m_Surface.y = 0;
 
 	m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource);
+	GCMGL_STATS_ADD(m_RenderTargetBytes, renderTargetResource.m_Size);
 
 	return hRenderTarget;
 }
@@ -1106,6 +1143,12 @@ void CGCMRenderer::DestroyRenderTarget(RenderTargetHandle hRenderTarget)
 	if (index != m_RenderTargetResources.InvalidIndex())
 	{
 		const RenderTargetResource_t& res = m_RenderTargetResources.Element(index);
+#ifdef GCMGL_STATS
+		if (m_RenderTargetBytes >= res.m_Size)
+		{
+			GCMGL_STATS_SUB(m_RenderTargetBytes, res.m_Size);
+		}
+#endif // GCMGL_STATS
 		if (res.m_hColorTexture != 0)
 		{
 			DestroyTexture(res.m_hColorTexture);
@@ -1344,6 +1387,23 @@ uint32 CGCMRenderer::GetMaxMSAASampleCount() const
 		: 1;
 }
 
+RendererMemoryStats_t CGCMRenderer::GetMemoryStats() const
+{
+#ifdef GCMGL_STATS
+	RendererMemoryStats_t memoryStats;
+	memoryStats.m_BufferBytes = m_BufferBytes;
+	memoryStats.m_TextureBytes = m_TextureBytes;
+	memoryStats.m_RenderTargetBytes = m_RenderTargetBytes;
+	memoryStats.m_HeapUsedBytes = m_StaticHeap.GetUsedSize();
+	memoryStats.m_HeapSizeBytes = m_StaticHeap.GetSize();
+	memoryStats.m_HeapLargestFreeBytes = m_StaticHeap.GetLargestFreeSize();
+
+	return memoryStats;
+#else // GCMGL_STATS
+	return RendererMemoryStats_t();
+#endif // !GCMGL_STATS
+}
+
 BufferHandle CGCMRenderer::CreateVertexBuffer(
 	const void* pData,
 	uint64 size,
@@ -1383,6 +1443,8 @@ BufferHandle CGCMRenderer::CreateVertexBuffer(
 
 		return 0;
 	}
+
+	GCMGL_STATS_ADD(m_BufferBytes, size);
 
 	return hBuffer;
 }
@@ -1429,6 +1491,8 @@ BufferHandle CGCMRenderer::CreateIndexBuffer(
 		return 0;
 	}
 
+	GCMGL_STATS_ADD(m_BufferBytes, size);
+
 	return hBuffer;
 }
 
@@ -1460,6 +1524,8 @@ BufferHandle CGCMRenderer::CreateConstantBuffer(
 
 		return 0;
 	}
+
+	GCMGL_STATS_ADD(m_BufferBytes, size);
 
 	return hBuffer;
 }
@@ -1519,6 +1585,13 @@ void CGCMRenderer::DestroyBuffer(BufferHandle hBuffer)
 
 		return;
 	}
+
+#ifdef GCMGL_STATS
+	if (m_BufferBytes >= m_BufferResources.Element(bufferIndex).m_Size)
+	{
+		GCMGL_STATS_SUB(m_BufferBytes, m_BufferResources.Element(bufferIndex).m_Size);
+	}
+#endif // GCMGL_STATS
 
 	FreeBufferMemory(m_BufferResources.Element(bufferIndex));
 
@@ -1808,8 +1881,10 @@ TextureHandle CGCMRenderer::CreateTexture2D(
 	textureResource.m_Height = height;
 	textureResource.m_MipCount = mipCount;
 	textureResource.m_Format = format;
+	textureResource.m_Size = textureBufferSize;
 	const TextureHandle hTexture = m_NextHandle++;
 	m_TextureResources.Insert(hTexture, textureResource);
+	GCMGL_STATS_ADD(m_TextureBytes, textureBufferSize);
 
 	return hTexture;
 }
@@ -1891,8 +1966,10 @@ TextureHandle CGCMRenderer::CreateTextureCube(
 	textureResource.m_Format = format;
 	textureResource.m_IsCubemap = true;
 	textureResource.m_IsSwizzled = isSwizzled;
+	textureResource.m_Size = faceStride * 6;
 	const TextureHandle hTexture = m_NextHandle++;
 	m_TextureResources.Insert(hTexture, textureResource);
+	GCMGL_STATS_ADD(m_TextureBytes, faceStride * 6);
 
 	return hTexture;
 }
@@ -1983,8 +2060,10 @@ TextureHandle CGCMRenderer::CreateTexture(
 	textureResource.m_Format = desc.m_Format;
 	textureResource.m_IsCubemap = isCube;
 	textureResource.m_IsSwizzled = isSwizzled;
+	textureResource.m_Size = textureBufferSize;
 	const TextureHandle hTexture = m_NextHandle++;
 	m_TextureResources.Insert(hTexture, textureResource);
+	GCMGL_STATS_ADD(m_TextureBytes, textureBufferSize);
 
 	return hTexture;
 }
@@ -2199,6 +2278,16 @@ void CGCMRenderer::DestroyTexture(TextureHandle hTexture)
 
 		return;
 	}
+
+#ifdef GCMGL_STATS
+	const TextureResource_t& textureResource =
+		m_TextureResources.Element(textureIndex);
+	if (!textureResource.m_IsRenderTarget &&
+		m_TextureBytes >= textureResource.m_Size)
+	{
+		GCMGL_STATS_SUB(m_TextureBytes, textureResource.m_Size);
+	}
+#endif // GCMGL_STATS
 
 	void* pTextureBuffer = m_TextureResources.Element(textureIndex).m_pBuffer;
 	if (pTextureBuffer) m_StaticHeap.Free(
@@ -2745,6 +2834,9 @@ void CGCMRenderer::Draw(
 	InvalidateCachesIfDirty();
 
 	rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, startVertex, vertexCount);
+
+	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
+	GCMGL_STATS_ADD(m_Stats.m_Triangles, vertexCount / 3);
 }
 
 void CGCMRenderer::DrawIndexed(
@@ -2809,6 +2901,9 @@ void CGCMRenderer::DrawIndexed(
 			? GCM_INDEX_TYPE_16B
 			: GCM_INDEX_TYPE_32B,
 		GCM_LOCATION_RSX);
+
+	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
+	GCMGL_STATS_ADD(m_Stats.m_Triangles, indexCount / 3);
 }
 
 #ifdef SHADER_INSTANCING_ENABLED
@@ -2906,6 +3001,9 @@ void CGCMRenderer::DrawInstanced(
 		0,
 		instanceCount * vertexCount);
 
+	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
+	GCMGL_STATS_ADD(m_Stats.m_Triangles, uint64(vertexCount / 3) * instanceCount);
+
 	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_MODULO);
 
 	UnbindInstanceAttributes(instanceSlots);
@@ -3001,6 +3099,7 @@ void CGCMRenderer::DrawIndexedInstanced(
 		expandedResource.m_IndexFormat = IndexFormat_t::UInt32;
 		const BufferHandle hExpanded = AllocHandle();
 		m_BufferResources.Insert(hExpanded, expandedResource);
+		GCMGL_STATS_ADD(m_BufferBytes, expandedSize);
 
 		const uint32 instanceStride = pInstanceLayout->GetStride();
 		const uint32 instanceDataSize = instanceCount * instanceStride;
@@ -3033,6 +3132,7 @@ void CGCMRenderer::DrawIndexedInstanced(
 		instanceDataResource.m_IndexFormat = IndexFormat_t::UInt32;
 		const BufferHandle hInstanceBuffer = AllocHandle();
 		m_BufferResources.Insert(hInstanceBuffer, instanceDataResource);
+		GCMGL_STATS_ADD(m_BufferBytes, instanceDataSize);
 
 		InstanceCache_t instanceCache;
 		instanceCache.m_pMatrices = pMatrices;
@@ -3104,6 +3204,9 @@ void CGCMRenderer::DrawIndexedInstanced(
 		GCM_TYPE_TRIANGLES,
 		0,
 		instanceCount * indexCount);
+
+	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
+	GCMGL_STATS_ADD(m_Stats.m_Triangles, uint64(indexCount / 3) * instanceCount);
 
 	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_MODULO);
 
@@ -3589,6 +3692,16 @@ bool CGCMRenderer::CreateMultisampleTarget()
 	m_pMultisampleColor = pColor;
 	m_pMultisampleDepth = pDepth;
 
+#ifdef GCMGL_STATS
+	if (m_MultisampleBytes > 0 &&
+		m_RenderTargetBytes >= m_MultisampleBytes)
+	{
+		GCMGL_STATS_SUB(m_RenderTargetBytes, m_MultisampleBytes);
+	}
+	m_MultisampleBytes = uint64(colorPitch) * display_height + depthSize;
+	GCMGL_STATS_ADD(m_RenderTargetBytes, m_MultisampleBytes);
+#endif // GCMGL_STATS
+
 	waitFinish();
 	unbindZcull();
 
@@ -3627,6 +3740,14 @@ void CGCMRenderer::DestroyMultisampleTarget()
 	{
 		return;
 	}
+
+#ifdef GCMGL_STATS
+	if (m_RenderTargetBytes >= m_MultisampleBytes)
+	{
+		GCMGL_STATS_SUB(m_RenderTargetBytes, m_MultisampleBytes);
+	}
+	m_MultisampleBytes = 0;
+#endif // GCMGL_STATS
 
 	waitFinish();
 	unbindZcull();

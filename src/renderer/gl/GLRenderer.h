@@ -80,6 +80,7 @@ public:
 	virtual void SetMSAASampleCount(uint32 sampleCount) GCMGL_OVERRIDE;
 	virtual uint32 GetMSAASampleCount() const GCMGL_OVERRIDE;
 	virtual uint32 GetMaxMSAASampleCount() const GCMGL_OVERRIDE;
+	virtual RendererMemoryStats_t GetMemoryStats() const GCMGL_OVERRIDE;
 
 	// Buffers
 	virtual BufferHandle CreateVertexBuffer(
@@ -247,16 +248,19 @@ protected:
 private:
 	struct TextureResource_t
 	{
+		uint64 m_Size;
 		uint32 m_hID;
 		uint32 m_Target;
 		uint32 m_Width;
 		uint32 m_Height;
 		TextureFormat_t::Enum m_Format;
 		bool m_IsCubemap;
+		bool m_IsRenderTarget;
 	};
 
 	struct RenderTargetResource_t
 	{
+		uint64 m_Size;
 		uint32 m_hFramebuffer;
 		TextureHandle m_hColorTexture;
 		TextureHandle m_hDepthTexture;
@@ -310,6 +314,10 @@ private:
 	uint32 m_MSAASampleCount;
 	uint32 m_MaxMSAASampleCount;
 	bool m_IsIntermediateActive;
+	uint64 m_BufferBytes;
+	uint64 m_TextureBytes;
+	uint64 m_RenderTargetBytes;
+	uint64 m_MultisampleBytes;
 };
 
 #endif // GL_RENDERER_H

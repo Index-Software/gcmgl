@@ -34,12 +34,16 @@ public:
 	CRSXHeap() :
 		m_pBase(GCMGL_NULL),
 		m_pAllocator(GCMGL_NULL),
-		m_BaseRSXOffset(0)
+		m_BaseRSXOffset(0),
+		m_Size(0)
 	{
 	}
 
 	bool Init(uint32 size);
 	void Shutdown();
+	uint32 GetSize() const;
+	uint32 GetUsedSize() const;
+	uint32 GetLargestFreeSize() const;
 
 	RSXAllocation_t Alloc(uint32 size, uint32 alignment);
 	void Free(RSXAllocation_t rsxAllocation);
@@ -47,6 +51,7 @@ private:
 	void* m_pBase;
 	void* m_pAllocator;
 	uint32 m_BaseRSXOffset;
+	uint32 m_Size;
 };
 
 #endif // RSX_HEAP_H
