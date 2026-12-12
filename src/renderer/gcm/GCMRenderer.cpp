@@ -2499,7 +2499,10 @@ UniformBlockLayoutHandle CGCMRenderer::CreateUniformBlockLayout(
 			expandedLayout.m_UniformOffsets.AddToTail(
 				layout.m_UniformOffsets[i]);
 			expandedLayout.m_UniformSizes.AddToTail(size);
+		}
 
+		if (size <= sizeof(CVector4))
+		{
 			continue;
 		}
 
