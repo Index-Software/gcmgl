@@ -612,7 +612,7 @@ void CGCMRenderer::EndFrame()
 	{
 		// The offscreen buffer is the third buffer, the screen is needed here
 		waitPendingFlip();
-		CGCMPostProcessingRenderer::End(m_PostProcessState);
+		CGCMPostProcessingRenderer::End(m_PostProcessState, m_Stats);
 	}
 
 	m_hVertexConstantsProgram = 0;
@@ -1306,6 +1306,7 @@ void CGCMRenderer::EndIntermediateTarget()
 		SetRenderTarget(m_hIntermediateTarget);
 		CGCMPostProcessingRenderer::Resolve(
 			m_PostProcessState,
+			m_Stats,
 			m_MultisampleSurface.colorOffset[0],
 			m_MultisampleSurface.colorPitch[0],
 			display_width * s_MaxMSAASampleCount,
@@ -1342,6 +1343,7 @@ void CGCMRenderer::BlitIntermediateTarget()
 	SetRenderTarget(0);
 	CGCMPostProcessingRenderer::Resolve(
 		m_PostProcessState,
+		m_Stats,
 		colorResource.m_Offset,
 		(colorResource.m_Width * 4 + 63) & ~63,
 		colorResource.m_Width,

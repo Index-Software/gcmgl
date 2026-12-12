@@ -15,6 +15,8 @@
 #include "platform.h"
 #include "utils/RSXHeap.h"
 
+struct RendererStats_t;
+
 struct GCMPostProcessState_t
 {
 	uint32 m_FragmentProgramOffset;
@@ -45,10 +47,13 @@ public:
 		GCMPostProcessState_t& state,
 		CRSXHeap& staticHeap);
 	static void Begin(const GCMPostProcessState_t& state);
-	static void End(const GCMPostProcessState_t& state);
+	static void End(
+		const GCMPostProcessState_t& state,
+		RendererStats_t& stats);
 	static bool HasResolve(const GCMPostProcessState_t& state);
 	static void Resolve(
 		const GCMPostProcessState_t& state,
+		RendererStats_t& stats,
 		uint32 textureOffset,
 		uint32 texturePitch,
 		uint32 textureWidth,

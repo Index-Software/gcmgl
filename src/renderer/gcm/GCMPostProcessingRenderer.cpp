@@ -11,6 +11,7 @@
 #include <rsx/rsx.h>
 #include <rsx/gcm_sys.h>
 #include <string.h>
+#include "renderer/Renderer.h"
 #include "rsxutil/rsxutil.h"
 #include "utils/Utils.h"
 #include "utils/UtlMemory.h"
@@ -58,6 +59,7 @@ static bool LoadFragmentProgram(
 
 static void DrawTexturedQuad(
 	const GCMPostProcessState_t& state,
+	RendererStats_t& stats,
 	const rsxFragmentProgram* pFragmentProgram,
 	uint32 fragmentProgramOffset,
 	uint32 textureOffset,
@@ -125,6 +127,10 @@ static void DrawTexturedQuad(
 	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_MODULO);
 
 	rsxDrawVertexArray(context, GCM_TYPE_QUADS, 0, 4);
+
+	(void)stats;
+	GCMGL_STATS_ADD(stats.m_DrawCalls, 1);
+	GCMGL_STATS_ADD(stats.m_Triangles, 2);
 }
 
 GCMPostProcessState_t CGCMPostProcessingRenderer::InitState(
@@ -295,7 +301,9 @@ void CGCMPostProcessingRenderer::Begin(const GCMPostProcessState_t& state)
 	rsxSetSurface(context, &surface);
 }
 
-void CGCMPostProcessingRenderer::End(const GCMPostProcessState_t& state)
+void CGCMPostProcessingRenderer::End(
+	const GCMPostProcessState_t& state,
+	RendererStats_t& stats)
 {
 	rsxSetDepthTestEnable(context, GCM_FALSE);
 	rsxSetDepthWriteEnable(context, GCM_FALSE);
@@ -305,6 +313,7 @@ void CGCMPostProcessingRenderer::End(const GCMPostProcessState_t& state)
 
 	DrawTexturedQuad(
 		state,
+		stats,
 		state.m_pFragmentProgram,
 		state.m_FragmentProgramOffset,
 		state.m_OffscreenColorOffset,
@@ -328,6 +337,7 @@ bool CGCMPostProcessingRenderer::HasResolve(const GCMPostProcessState_t& state)
 
 void CGCMPostProcessingRenderer::Resolve(
 	const GCMPostProcessState_t& state,
+	RendererStats_t& stats,
 	uint32 textureOffset,
 	uint32 texturePitch,
 	uint32 textureWidth,
@@ -341,6 +351,7 @@ void CGCMPostProcessingRenderer::Resolve(
 
 	DrawTexturedQuad(
 		state,
+		stats,
 		reinterpret_cast<const rsxFragmentProgram*>(
 			state.m_ResolveFragmentProgramAlloc.m_pPtr),
 		state.m_ResolveFragmentProgramOffset,
