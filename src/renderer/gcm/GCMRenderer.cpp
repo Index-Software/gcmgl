@@ -824,7 +824,14 @@ RenderTargetHandle CGCMRenderer::CreateRenderTarget(
 			colorTextureResource.m_Size = colorPitch * height;
 			colorTextureResource.m_IsCubemap = false;
 			colorTextureResource.m_IsRenderTarget = true;
-			m_TextureResources.Insert(hColorTexture, colorTextureResource);
+			if (m_TextureResources.Insert(hColorTexture, colorTextureResource) == -1)
+			{
+				Error("[CGCMRenderer] Texture resource map is full\n");
+
+				m_StaticHeap.Free(colorAlloc);
+
+				return 0;
+			}
 		}
 	}
 
@@ -862,7 +869,15 @@ RenderTargetHandle CGCMRenderer::CreateRenderTarget(
 			depthTextureResource.m_Size = depthPitch * height;
 			depthTextureResource.m_IsCubemap = false;
 			depthTextureResource.m_IsRenderTarget = true;
-			m_TextureResources.Insert(hDepthTexture, depthTextureResource);
+			if (m_TextureResources.Insert(hDepthTexture, depthTextureResource) == -1)
+			{
+				Error("[CGCMRenderer] Texture resource map is full\n");
+
+				m_StaticHeap.Free(depthAlloc);
+				if (hColorTexture != 0) DestroyTexture(hColorTexture);
+
+				return 0;
+			}
 		}
 	}
 
@@ -950,7 +965,16 @@ RenderTargetHandle CGCMRenderer::CreateRenderTarget(
 	renderTargetResource.m_Surface.height = height;
 	renderTargetResource.m_Surface.x = 0;
 	renderTargetResource.m_Surface.y = 0;
-	m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource);
+	if (m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource) == -1)
+	{
+		Error("[CGCMRenderer] Render target resource map is full\n");
+
+		if (hColorTexture != 0) DestroyTexture(hColorTexture);
+		if (hDepthTexture != 0) DestroyTexture(hDepthTexture);
+
+		return 0;
+	}
+
 	GCMGL_STATS_ADD(m_RenderTargetBytes, renderTargetResource.m_Size);
 
 	return hRenderTarget;
@@ -995,7 +1019,14 @@ RenderTargetHandle CGCMRenderer::CreateRenderTargetCube(
 			colorTextureResource.m_Size = colorPitch * size * 6;
 			colorTextureResource.m_IsCubemap = true;
 			colorTextureResource.m_IsRenderTarget = true;
-			m_TextureResources.Insert(hColorTexture, colorTextureResource);
+			if (m_TextureResources.Insert(hColorTexture, colorTextureResource) == -1)
+			{
+				Error("[CGCMRenderer] Texture resource map is full\n");
+
+				m_StaticHeap.Free(colorAlloc);
+
+				return 0;
+			}
 		}
 	}
 
@@ -1033,7 +1064,15 @@ RenderTargetHandle CGCMRenderer::CreateRenderTargetCube(
 			depthTextureResource.m_Size = depthPitch * size * 6;
 			depthTextureResource.m_IsCubemap = true;
 			depthTextureResource.m_IsRenderTarget = true;
-			m_TextureResources.Insert(hDepthTexture, depthTextureResource);
+			if (m_TextureResources.Insert(hDepthTexture, depthTextureResource) == -1)
+			{
+				Error("[CGCMRenderer] Texture resource map is full\n");
+
+				m_StaticHeap.Free(depthAlloc);
+				if (hColorTexture != 0) DestroyTexture(hColorTexture);
+
+				return 0;
+			}
 		}
 	}
 
@@ -1129,7 +1168,16 @@ RenderTargetHandle CGCMRenderer::CreateRenderTargetCube(
 	renderTargetResource.m_Surface.x = 0;
 	renderTargetResource.m_Surface.y = 0;
 
-	m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource);
+	if (m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource) == -1)
+	{
+		Error("[CGCMRenderer] Render target resource map is full\n");
+
+		if (hColorTexture != 0) DestroyTexture(hColorTexture);
+		if (hDepthTexture != 0) DestroyTexture(hDepthTexture);
+
+		return 0;
+	}
+
 	GCMGL_STATS_ADD(m_RenderTargetBytes, renderTargetResource.m_Size);
 
 	return hRenderTarget;
@@ -1897,7 +1945,15 @@ TextureHandle CGCMRenderer::CreateTexture2D(
 	textureResource.m_Format = format;
 	textureResource.m_Size = textureBufferSize;
 	const TextureHandle hTexture = m_NextHandle++;
-	m_TextureResources.Insert(hTexture, textureResource);
+	if (m_TextureResources.Insert(hTexture, textureResource) == -1)
+	{
+		Error("[CGCMRenderer] Texture resource map is full\n");
+
+		m_StaticHeap.Free(rsxAllocation);
+
+		return 0;
+	}
+
 	GCMGL_STATS_ADD(m_TextureBytes, textureBufferSize);
 
 	return hTexture;
@@ -1982,7 +2038,15 @@ TextureHandle CGCMRenderer::CreateTextureCube(
 	textureResource.m_IsSwizzled = isSwizzled;
 	textureResource.m_Size = faceStride * 6;
 	const TextureHandle hTexture = m_NextHandle++;
-	m_TextureResources.Insert(hTexture, textureResource);
+	if (m_TextureResources.Insert(hTexture, textureResource) == -1)
+	{
+		Error("[CGCMRenderer] Texture resource map is full\n");
+
+		m_StaticHeap.Free(rsxAllocation);
+
+		return 0;
+	}
+
 	GCMGL_STATS_ADD(m_TextureBytes, faceStride * 6);
 
 	return hTexture;
@@ -2076,7 +2140,15 @@ TextureHandle CGCMRenderer::CreateTexture(
 	textureResource.m_IsSwizzled = isSwizzled;
 	textureResource.m_Size = textureBufferSize;
 	const TextureHandle hTexture = m_NextHandle++;
-	m_TextureResources.Insert(hTexture, textureResource);
+	if (m_TextureResources.Insert(hTexture, textureResource) == -1)
+	{
+		Error("[CGCMRenderer] Texture resource map is full\n");
+
+		m_StaticHeap.Free(rsxAllocation);
+
+		return 0;
+	}
+
 	GCMGL_STATS_ADD(m_TextureBytes, textureBufferSize);
 
 	return hTexture;
@@ -2278,7 +2350,102 @@ void CGCMRenderer::UpdateTexture(
 	const void* pData,
 	uint32 mipLevel)
 {
-	Warning("[CGCMRenderer] UpdateTexture not implemented\n");
+	int32 textureIndex = m_TextureResources.Find(hTexture);
+	if (textureIndex == m_TextureResources.InvalidIndex())
+	{
+		Warning("[CGCMRenderer] Invalid texture handle: %d\n", hTexture);
+
+		return;
+	}
+
+	const TextureResource_t& textureResource =
+		m_TextureResources.Element(textureIndex);
+	if (textureResource.m_IsCubemap)
+	{
+		Warning("[CGCMRenderer] UpdateTexture only supports 2D textures\n");
+
+		return;
+	}
+
+	if (!pData)
+	{
+		Warning("[CGCMRenderer] UpdateTexture data is null\n");
+
+		return;
+	}
+
+	if (mipLevel >= textureResource.m_MipCount)
+	{
+		Warning(
+			"[CGCMRenderer] UpdateTexture mip level %u out of range\n",
+			mipLevel);
+
+		return;
+	}
+
+	if (!CTextureLayout::IsPayloadFormat(textureResource.m_Format))
+	{
+		Warning("[CGCMRenderer] UpdateTexture needs a payload format\n");
+
+		return;
+	}
+
+	const bool isCompressed =
+		CTextureLayout::IsCompressedFormat(textureResource.m_Format);
+	const uint32 levelWidth = GetMipLevelSize(
+		textureResource.m_Width,
+		mipLevel);
+	const uint32 levelHeight = GetMipLevelSize(
+		textureResource.m_Height,
+		mipLevel);
+	const uint32 pitch = textureResource.m_Width * 4;
+	uint32 dstOffset = 0;
+	for (uint32 level = 0; level < mipLevel; level++)
+	{
+		if (isCompressed)
+		{
+			dstOffset += CTextureLayout::GetTextureLevelByteSize(
+				textureResource.m_Format,
+				textureResource.m_Width,
+				textureResource.m_Height,
+				level);
+		}
+		else if (textureResource.m_IsSwizzled)
+		{
+			dstOffset += GetMipLevelSize(textureResource.m_Width, level) *
+				GetMipLevelSize(textureResource.m_Height, level) * 4;
+		}
+		else
+		{
+			dstOffset += pitch *
+				GetMipLevelSize(textureResource.m_Height, level);
+		}
+	}
+
+	uint8* pDst =
+		reinterpret_cast<uint8*>(textureResource.m_pBuffer) + dstOffset;
+	const uint8* pSrc = static_cast<const uint8*>(pData);
+	if (isCompressed)
+	{
+		const uint32 levelSize = CTextureLayout::GetTextureLevelByteSize(
+			textureResource.m_Format,
+			textureResource.m_Width,
+			textureResource.m_Height,
+			mipLevel);
+		memcpy(pDst, pSrc, levelSize);
+	}
+	else if (textureResource.m_IsSwizzled)
+	{
+		CUtlVector<uint32> spread;
+		WriteSwizzledLevel(pSrc, levelWidth, spread, pDst);
+	}
+	else
+	{
+		WriteLinearLevel(pSrc, levelWidth, levelHeight, pitch, pDst);
+	}
+
+	__sync_synchronize();
+	m_IsTextureCacheDirty = true;
 }
 
 void CGCMRenderer::DestroyTexture(TextureHandle hTexture)

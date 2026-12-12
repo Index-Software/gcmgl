@@ -253,6 +253,7 @@ private:
 		uint32 m_Target;
 		uint32 m_Width;
 		uint32 m_Height;
+		uint32 m_MipCount;
 		TextureFormat_t::Enum m_Format;
 		bool m_IsCubemap;
 		bool m_IsRenderTarget;
@@ -293,7 +294,7 @@ private:
 	CUtlMap<ShaderProgramHandle, CUtlMap<uint32, BoundUniform_t> >
 		m_ProgramUniformBuffers;
 	CUtlMap<ShaderProgramHandle, ProgramResource_t> m_ProgramResources;
-	CUtlMap<TextureHandle, TextureResource_t> m_TextureResources;
+	CUtlMap<TextureHandle, TextureResource_t, 1024> m_TextureResources;
 	CUtlMap<RenderTargetHandle, RenderTargetResource_t> m_RenderTargetResources;
 	GLFWwindow* m_pWindow;
 	bool m_IsVSync;

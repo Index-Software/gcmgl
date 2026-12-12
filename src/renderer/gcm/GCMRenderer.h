@@ -399,7 +399,7 @@ private:
 		m_ProgramUniformShadows;
 	CUtlMap<ShaderProgramHandle, CUtlMap<uint32, BoundUniform_t> >
 		m_ProgramUniformBuffers;
-	CUtlMap<TextureHandle, TextureResource_t> m_TextureResources;
+	CUtlMap<TextureHandle, TextureResource_t, 1024> m_TextureResources;
 	CUtlMap<RenderTargetHandle, RenderTargetResource_t> m_RenderTargetResources;
 
 	gcmSurface m_MultisampleSurface;

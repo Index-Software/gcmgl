@@ -615,6 +615,32 @@ RenderTargetHandle CGLRenderer::CreateRenderTarget(
 		}
 	}
 
+	if ((colorFormat != TextureFormat_t::Depth16 &&
+			colorFormat != TextureFormat_t::Depth24 &&
+			colorFormat != TextureFormat_t::Depth32F &&
+			colorFormat != TextureFormat_t::Depth24Stencil8 &&
+			hColorTexture == 0) ||
+		((depthFormat == TextureFormat_t::Depth16 ||
+			depthFormat == TextureFormat_t::Depth24 ||
+			depthFormat == TextureFormat_t::Depth32F ||
+			depthFormat == TextureFormat_t::Depth24Stencil8) &&
+			hDepthTexture == 0))
+	{
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		glDeleteFramebuffers(1, &hFramebuffer);
+		if (hColorTexture != 0)
+		{
+			DestroyTexture(hColorTexture);
+		}
+
+		if (hDepthTexture != 0)
+		{
+			DestroyTexture(hDepthTexture);
+		}
+
+		return 0;
+	}
+
 	uint64 renderTargetSize = 0;
 	if (hColorTexture != 0)
 	{
@@ -673,7 +699,23 @@ RenderTargetHandle CGLRenderer::CreateRenderTarget(
 	renderTargetResource.m_Height = height;
 	renderTargetResource.m_IsCubemap = false;
 	renderTargetResource.m_Size = renderTargetSize;
-	m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource);
+	if (m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource) == -1)
+	{
+		Error("[CGLRenderer] Render target resource map is full\n");
+
+		glDeleteFramebuffers(1, &hFramebuffer);
+		if (hColorTexture != 0)
+		{
+			DestroyTexture(hColorTexture);
+		}
+
+		if (hDepthTexture != 0)
+		{
+			DestroyTexture(hDepthTexture);
+		}
+
+		return 0;
+	}
 
 	return hRenderTarget;
 }
@@ -736,6 +778,32 @@ RenderTargetHandle CGLRenderer::CreateRenderTargetCube(
 		}
 	}
 
+	if ((colorFormat != TextureFormat_t::Depth16 &&
+			colorFormat != TextureFormat_t::Depth24 &&
+			colorFormat != TextureFormat_t::Depth32F &&
+			colorFormat != TextureFormat_t::Depth24Stencil8 &&
+			hColorTexture == 0) ||
+		((depthFormat == TextureFormat_t::Depth16 ||
+			depthFormat == TextureFormat_t::Depth24 ||
+			depthFormat == TextureFormat_t::Depth32F ||
+			depthFormat == TextureFormat_t::Depth24Stencil8) &&
+			hDepthTexture == 0))
+	{
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		glDeleteFramebuffers(1, &hFramebuffer);
+		if (hColorTexture != 0)
+		{
+			DestroyTexture(hColorTexture);
+		}
+
+		if (hDepthTexture != 0)
+		{
+			DestroyTexture(hDepthTexture);
+		}
+
+		return 0;
+	}
+
 	uint64 renderTargetSize = 0;
 	if (hColorTexture != 0)
 	{
@@ -794,7 +862,23 @@ RenderTargetHandle CGLRenderer::CreateRenderTargetCube(
 	renderTargetResource.m_Height = size;
 	renderTargetResource.m_IsCubemap = true;
 	renderTargetResource.m_Size = renderTargetSize;
-	m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource);
+	if (m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource) == -1)
+	{
+		Error("[CGLRenderer] Render target resource map is full\n");
+
+		glDeleteFramebuffers(1, &hFramebuffer);
+		if (hColorTexture != 0)
+		{
+			DestroyTexture(hColorTexture);
+		}
+
+		if (hDepthTexture != 0)
+		{
+			DestroyTexture(hDepthTexture);
+		}
+
+		return 0;
+	}
 
 	return hRenderTarget;
 }
@@ -1691,11 +1775,20 @@ TextureHandle CGLRenderer::CreateTexture2D(
 		GL_TEXTURE_2D,
 		width,
 		height,
+		textureMipCount,
 		format,
 		false,
 		false
 	};
-	m_TextureResources.Insert(hTexture, textureResource);
+	if (m_TextureResources.Insert(hTexture, textureResource) == -1)
+	{
+		Error("[CGLRenderer] Texture resource map is full\n");
+
+		glDeleteTextures(1, &id);
+
+		return 0;
+	}
+
 	GCMGL_STATS_ADD(m_TextureBytes, textureSize);
 
 	return hTexture;
@@ -1835,11 +1928,20 @@ TextureHandle CGLRenderer::CreateTextureCube(
 		GL_TEXTURE_CUBE_MAP,
 		size,
 		size,
+		textureMipCount,
 		format,
 		!isDepth,
 		false
 	};
-	m_TextureResources.Insert(hTexture, textureResource);
+	if (m_TextureResources.Insert(hTexture, textureResource) == -1)
+	{
+		Error("[CGLRenderer] Texture resource map is full\n");
+
+		glDeleteTextures(1, &id);
+
+		return 0;
+	}
+
 	GCMGL_STATS_ADD(m_TextureBytes, textureSize);
 
 	return hTexture;
@@ -1968,11 +2070,20 @@ TextureHandle CGLRenderer::CreateTexture(
 		target,
 		desc.m_Width,
 		desc.m_Height,
+		desc.m_MipCount,
 		desc.m_Format,
 		isCube,
 		false
 	};
-	m_TextureResources.Insert(hTexture, textureResource);
+	if (m_TextureResources.Insert(hTexture, textureResource) == -1)
+	{
+		Error("[CGLRenderer] Texture resource map is full\n");
+
+		glDeleteTextures(1, &id);
+
+		return 0;
+	}
+
 	GCMGL_STATS_ADD(m_TextureBytes, textureSize);
 
 	return hTexture;
@@ -2115,9 +2226,98 @@ void CGLRenderer::UpdateTexture(
 		return;
 	}
 
-	glBindTexture(
-		GL_TEXTURE_2D,
-		m_TextureResources.Element(textureIndex).m_hID);
+	const TextureResource_t& textureResource =
+		m_TextureResources.Element(textureIndex);
+	if (textureResource.m_IsCubemap ||
+		textureResource.m_Target != GL_TEXTURE_2D)
+	{
+		Warning("[CGLRenderer] UpdateTexture only supports 2D textures\n");
+
+		return;
+	}
+
+	if (!pData)
+	{
+		Warning("[CGLRenderer] UpdateTexture data is null\n");
+
+		return;
+	}
+
+	if (mipLevel >= textureResource.m_MipCount)
+	{
+		Warning(
+			"[CGLRenderer] UpdateTexture mip level %u out of range\n",
+			mipLevel);
+
+		return;
+	}
+
+	if (!CTextureLayout::IsPayloadFormat(textureResource.m_Format))
+	{
+		Warning("[CGLRenderer] UpdateTexture needs a payload format\n");
+
+		return;
+	}
+
+	const bool isCompressed =
+		CTextureLayout::IsCompressedFormat(textureResource.m_Format);
+	if (isCompressed &&
+		(!m_HasS3TC ||
+		(CTextureLayout::IsSRGBFormat(textureResource.m_Format) &&
+			!m_HasS3TCSRGB)))
+	{
+		Warning("[CGLRenderer] S3TC texture compression is not supported\n");
+
+		return;
+	}
+
+	const GLenum internalFormat =
+		GetPayloadInternalFormat(textureResource.m_Format);
+	if (isCompressed && internalFormat == 0)
+	{
+		Warning(
+			"[CGLRenderer] No internal format for texture format %d\n",
+			static_cast<int32>(textureResource.m_Format));
+
+		return;
+	}
+
+	const GLsizei levelWidth = static_cast<GLsizei>(
+		GetMipLevelSize(textureResource.m_Width, mipLevel));
+	const GLsizei levelHeight = static_cast<GLsizei>(
+		GetMipLevelSize(textureResource.m_Height, mipLevel));
+	glBindTexture(GL_TEXTURE_2D, textureResource.m_hID);
+	if (isCompressed)
+	{
+		const uint32 levelSize = CTextureLayout::GetTextureLevelByteSize(
+			textureResource.m_Format,
+			textureResource.m_Width,
+			textureResource.m_Height,
+			mipLevel);
+		glCompressedTexSubImage2D(
+			GL_TEXTURE_2D,
+			static_cast<GLint>(mipLevel),
+			0,
+			0,
+			levelWidth,
+			levelHeight,
+			internalFormat,
+			static_cast<GLsizei>(levelSize),
+			pData);
+	}
+	else
+	{
+		glTexSubImage2D(
+			GL_TEXTURE_2D,
+			static_cast<GLint>(mipLevel),
+			0,
+			0,
+			levelWidth,
+			levelHeight,
+			GL_BGRA,
+			GL_UNSIGNED_INT_8_8_8_8,
+			pData);
+	}
 }
 
 void CGLRenderer::DestroyTexture(TextureHandle hTexture)
