@@ -16,6 +16,7 @@ echo "5 - Lit"
 echo "6 - TexturedLit"
 echo "7 - Batch"
 echo "8 - BatchInstanced"
+echo "9 - Instanced"
 read -p "Select an example to build: " choice
 choice=${choice:-1}
 
@@ -43,6 +44,9 @@ case $choice in
 		;;
 	8)
 		EXAMPLE="BatchInstanced"
+		;;
+	9)
+		EXAMPLE="Instanced"
 		;;
 	*)
 		echo "[WARNING] Invalid choice, defaulting to Triangle"

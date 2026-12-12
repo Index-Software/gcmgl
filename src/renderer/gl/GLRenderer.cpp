@@ -128,7 +128,6 @@ CGLRenderer::CGLRenderer() :
 	m_HasS3TCSRGB(false),
 	m_MaxFrameLatency(s_DefaultMaxFrameLatency),
 	m_TargetHeight(0),
-	m_InstanceBufferIndex(0),
 	m_BoundAttributeSlots(0),
 	m_MaxAnisoLevel(1.0f),
 	m_hIntermediateTarget(0),
@@ -146,11 +145,6 @@ CGLRenderer::CGLRenderer() :
 	m_RenderTargetBytes(0),
 	m_MultisampleBytes(0)
 {
-	for (int32 i = 0; i < s_MaxInstanceStagingBuffers; i++)
-	{
-		m_InstanceVertexBuffers[i] = 0;
-		m_InstanceVertexBufferSizes[i] = 0;
-	}
 }
 
 CGLRenderer::~CGLRenderer()
@@ -168,9 +162,6 @@ bool CGLRenderer::Init(const RendererDesc_t& rendererDesc)
 	{
 		m_MaxFrameLatency = 1;
 	}
-
-	// Preallocate the DrawIndexedInstanced transpose scratch (no per-frame heap)
-	m_InstanceScratch.SetCount(s_MaxIndexedInstancesPerDraw * 16);
 
 	if (rendererDesc.m_pWindow != GCMGL_NULL)
 	{
@@ -366,16 +357,6 @@ void CGLRenderer::Shutdown()
 	}
 	m_BufferResources.RemoveAll();
 
-	for (int32 i = 0; i < s_MaxInstanceStagingBuffers; i++)
-	{
-		if (m_InstanceVertexBuffers[i])
-		{
-			glDeleteBuffers(1, &m_InstanceVertexBuffers[i]);
-			m_InstanceVertexBuffers[i] = 0;
-			m_InstanceVertexBufferSizes[i] = 0;
-		}
-	}
-
 	m_BufferBytes = 0;
 	m_TextureBytes = 0;
 	m_RenderTargetBytes = 0;
@@ -404,7 +385,6 @@ void CGLRenderer::BeginFrame()
 	SetRenderTarget(0);
 
 	m_StateDirtyFlags = StateDirtyFlags_t::All;
-	m_InstanceBufferIndex = 0;
 	m_StagingIndex = 0;
 
 	SetEnvironment();
@@ -2772,192 +2752,67 @@ void CGLRenderer::DrawIndexed(
 	GCMGL_STATS_ADD(m_Stats.m_Triangles, indexCount / 3);
 }
 
-void CGLRenderer::DrawInstanced(
-	uint32 vertexCount,
-	uint32 instanceCount,
-	const CMatrix4* pMatrices,
-	const CVertexLayout* pInstanceLayout)
-{
-	if (instanceCount == 0 || !pInstanceLayout) return;
-
-	const ShaderProgramHandle hProgram = m_PipelineState.m_hShaderProgram;
-	if (!hProgram) return;
-
-	int32 programIndex = m_ProgramResources.Find(hProgram);
-	if (programIndex == m_ProgramResources.InvalidIndex()) return;
-
-	ProgramResource_t& programResource = m_ProgramResources.Element(
-		programIndex);
-	CUtlMap<CFixedString, int32>& attributeMap =
-		programResource.m_AttributeLocations;
-
-	FlushProgramState();
-
-	ApplyVertexConstants(hProgram);
-	ApplyFragmentConstants(hProgram);
-	FlushPipelineState();
-
-	const CUtlVector<VertexAttribute_t>& attributes =
-		pInstanceLayout->GetAttributes();
-
-	uint64 uploadSize = uint64(instanceCount) * 16 * sizeof(float32);
-	uint32& instanceVertexBuffer = m_InstanceVertexBuffers[m_InstanceBufferIndex];
-	uint64& instanceVertexBufferSize =
-		m_InstanceVertexBufferSizes[m_InstanceBufferIndex];
-
-	if (instanceVertexBuffer == 0)
-	{
-		glGenBuffers(1, &instanceVertexBuffer);
-	}
-
-	glBindBuffer(GL_ARRAY_BUFFER, instanceVertexBuffer);
-
-	if (uploadSize > instanceVertexBufferSize)
-	{
-		glBufferData(
-			GL_ARRAY_BUFFER,
-			uploadSize,
-			pMatrices[0].m_Data,
-			GL_DYNAMIC_DRAW);
-		instanceVertexBufferSize = uploadSize;
-	}
-	else
-	{
-		glBufferSubData(
-			GL_ARRAY_BUFFER,
-			0,
-			uploadSize,
-			pMatrices[0].m_Data);
-	}
-
-	uint32 instanceSlots = 0;
-	for (int32 i = 0; i < attributes.Count(); i++)
-	{
-		const VertexAttribute_t& attribute = attributes[i];
-		if (attribute.m_Name.IsEmpty()) continue;
-
-		uint32 semanticLoc = GetVertexSemanticAttributeIndex(
-			attribute.m_VertexSemantic);
-		int32 loc = semanticLoc != 0xFFFFFFFFu
-			? static_cast<int32>(semanticLoc)
-			: static_cast<int32>(attribute.m_Location);
-		if (loc < 0) continue;
-		glEnableVertexAttribArray(loc);
-		glVertexAttribPointer(
-			loc, 4, GL_FLOAT, GL_FALSE,
-			int32(pInstanceLayout->GetStride()),
-			reinterpret_cast<void*>(uint64(attribute.m_Offset)));
-		glVertexAttribDivisor(loc, 1);
-		instanceSlots |= 1u << loc;
-	}
-
-	glDrawArraysInstanced(
-		GL_TRIANGLES,
-		0,
-		int32(vertexCount),
-		int32(instanceCount));
-
-	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
-	GCMGL_STATS_ADD(m_Stats.m_Triangles, uint64(vertexCount / 3) * instanceCount);
-
-	m_InstanceBufferIndex =
-		(m_InstanceBufferIndex + 1) % s_MaxInstanceStagingBuffers;
-
-	UnbindInstanceAttributes(instanceSlots);
-}
 
 void CGLRenderer::DrawIndexedInstanced(
 	uint32 indexCount,
-	uint32 instanceCount,
-	const CMatrix4* pMatrices,
 	uint32 startIndex,
-	const CVertexLayout* pInstanceLayout)
+	int32 baseVertex,
+	uint32 vertexCount,
+	BufferHandle hInstanceBuffer,
+	uint32 firstInstance,
+	uint32 instanceCount,
+	const CVertexLayout& instanceLayout)
 {
-	if (instanceCount == 0 || !pInstanceLayout) return;
+	if (instanceCount == 0 || indexCount == 0 || vertexCount == 0) return;
 
 	const ShaderProgramHandle hProgram = m_PipelineState.m_hShaderProgram;
 	if (!hProgram) return;
 
-	int32 programIndex = m_ProgramResources.Find(hProgram);
-	if (programIndex == m_ProgramResources.InvalidIndex()) return;
+	if (m_PipelineState.m_hIndexBuffer == 0)
+	{
+		Warning("[CGLRenderer] Invalid index buffer bound\n");
 
-	FlushProgramState();
-
-	ApplyVertexConstants(hProgram);
-	ApplyFragmentConstants(hProgram);
+		return;
+	}
 
 	int32 indexBufferIndex = m_BufferResources.Find(
 		m_PipelineState.m_hIndexBuffer);
-	if (indexBufferIndex == m_BufferResources.InvalidIndex()) return;
+	if (indexBufferIndex == m_BufferResources.InvalidIndex())
+	{
+		Warning(
+			"[CGLRenderer] Invalid index buffer handle: %d\n",
+			m_PipelineState.m_hIndexBuffer);
+
+		return;
+	}
+
+	int32 instanceBufferIndex = m_BufferResources.Find(hInstanceBuffer);
+	if (instanceBufferIndex == m_BufferResources.InvalidIndex())
+	{
+		Warning(
+			"[CGLRenderer] Invalid instance buffer handle: %d\n",
+			hInstanceBuffer);
+
+		return;
+	}
+
+	FlushPipelineState();
+	ApplyVertexConstants(hProgram);
+	ApplyFragmentConstants(hProgram);
 
 	const BufferResource_t& indexResource =
 		m_BufferResources.Element(indexBufferIndex);
+	const BufferResource_t& instanceResource =
+		m_BufferResources.Element(instanceBufferIndex);
 	const uint64 indexOffset = m_PipelineState.m_IndexOffset +
 		uint64(startIndex) * GetIndexSize(indexResource.m_IndexFormat);
 
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexResource.m_hID);
+	glBindBuffer(GL_ARRAY_BUFFER, instanceResource.m_hID);
 
-	FlushPipelineState();
-
+	const uint32 instanceStride = instanceLayout.GetStride();
 	const CUtlVector<VertexAttribute_t>& attributes =
-		pInstanceLayout->GetAttributes();
-
-	const uint32 instanceStride = pInstanceLayout->GetStride();
-	uint32 scratchInstanceCount = instanceCount;
-	if (scratchInstanceCount > s_MaxIndexedInstancesPerDraw)
-	{
-		Warning(
-			"[CGLRenderer] Instance count %u exceeds scratch capacity %u\n",
-			instanceCount,
-			s_MaxIndexedInstancesPerDraw);
-
-		scratchInstanceCount = s_MaxIndexedInstancesPerDraw;
-	}
-
-	const uint64 uploadSize = uint64(scratchInstanceCount) * instanceStride;
-	uint32& instanceVertexBuffer = m_InstanceVertexBuffers[m_InstanceBufferIndex];
-	uint64& instanceVertexBufferSize =
-		m_InstanceVertexBufferSizes[m_InstanceBufferIndex];
-
-	float32* pScratch = m_InstanceScratch.Base();
-	for (uint32 i = 0; i < scratchInstanceCount; i++)
-	{
-		const CMatrix4& matrix = pMatrices[i];
-		float32* p = pScratch + i * 16;
-		for (int32 row = 0; row < 4; row++)
-		{
-			p[row * 4 + 0] = matrix.m_Data[row];
-			p[row * 4 + 1] = matrix.m_Data[4 + row];
-			p[row * 4 + 2] = matrix.m_Data[8 + row];
-			p[row * 4 + 3] = matrix.m_Data[12 + row];
-		}
-	}
-
-	if (instanceVertexBuffer == 0)
-	{
-		glGenBuffers(1, &instanceVertexBuffer);
-	}
-
-	glBindBuffer(GL_ARRAY_BUFFER, instanceVertexBuffer);
-
-	if (uploadSize > instanceVertexBufferSize)
-	{
-		glBufferData(
-			GL_ARRAY_BUFFER,
-			uploadSize,
-			pScratch,
-			GL_DYNAMIC_DRAW);
-		instanceVertexBufferSize = uploadSize;
-	}
-	else
-	{
-		glBufferSubData(
-			GL_ARRAY_BUFFER,
-			0,
-			uploadSize,
-			pScratch);
-	}
-
+		instanceLayout.GetAttributes();
 	uint32 instanceSlots = 0;
 	for (int32 i = 0; i < attributes.Count(); i++)
 	{
@@ -2970,29 +2825,83 @@ void CGLRenderer::DrawIndexedInstanced(
 			? static_cast<int32>(semanticLoc)
 			: static_cast<int32>(attribute.m_Location);
 		if (loc < 0) continue;
-		glEnableVertexAttribArray(loc);
+
+		GLint components;
+		GLenum dataType;
+		GLboolean normalized;
+		switch (attribute.m_Format)
+		{
+			case VertexFormat_t::Float:
+				components = 1;
+				dataType = GL_FLOAT;
+				normalized = GL_FALSE;
+
+				break;
+			case VertexFormat_t::Float2:
+				components = 2;
+				dataType = GL_FLOAT;
+				normalized = GL_FALSE;
+
+				break;
+			case VertexFormat_t::Float3:
+				components = 3;
+				dataType = GL_FLOAT;
+				normalized = GL_FALSE;
+
+				break;
+			case VertexFormat_t::UByte4_Norm:
+				components = 4;
+				dataType = GL_UNSIGNED_BYTE;
+				normalized = GL_TRUE;
+
+				break;
+			case VertexFormat_t::Short4_Norm:
+				components = 4;
+				dataType = GL_SHORT;
+				normalized = GL_TRUE;
+
+				break;
+			case VertexFormat_t::Half2:
+				components = 2;
+				dataType = GL_HALF_FLOAT;
+				normalized = GL_FALSE;
+
+				break;
+			default:
+				components = 4;
+				dataType = GL_FLOAT;
+				normalized = GL_FALSE;
+
+				break;
+		}
+
+		glEnableVertexAttribArray(static_cast<GLuint>(loc));
 		glVertexAttribPointer(
-			loc, 4, GL_FLOAT, GL_FALSE,
-			int32(instanceStride),
-			reinterpret_cast<void*>(uint64(attribute.m_Offset)));
-		glVertexAttribDivisor(loc, 1);
+			static_cast<GLuint>(loc),
+			components,
+			dataType,
+			normalized,
+			static_cast<GLsizei>(instanceStride),
+			reinterpret_cast<void*>(
+				static_cast<uintptr_t>(
+					attribute.m_Offset + firstInstance * instanceStride)));
+		glVertexAttribDivisor(static_cast<GLuint>(loc), 1);
 		instanceSlots |= 1u << loc;
 	}
 
-	glDrawElementsInstanced(
+	glDrawElementsInstancedBaseVertex(
 		GL_TRIANGLES,
-		int32(indexCount),
+		static_cast<GLsizei>(indexCount),
 		indexResource.m_IndexFormat == IndexFormat_t::UInt16
 			? GL_UNSIGNED_SHORT
 			: GL_UNSIGNED_INT,
 		reinterpret_cast<void*>(static_cast<uintptr_t>(indexOffset)),
-		int32(scratchInstanceCount));
+		static_cast<GLsizei>(instanceCount),
+		baseVertex);
 
 	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
-	GCMGL_STATS_ADD(m_Stats.m_Triangles, uint64(indexCount / 3) * scratchInstanceCount);
-
-	m_InstanceBufferIndex =
-		(m_InstanceBufferIndex + 1) % s_MaxInstanceStagingBuffers;
+	GCMGL_STATS_ADD(
+		m_Stats.m_Triangles, uint64(indexCount / 3) * instanceCount);
 
 	UnbindInstanceAttributes(instanceSlots);
 }

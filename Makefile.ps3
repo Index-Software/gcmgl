@@ -47,6 +47,10 @@ else ifeq ($(EXAMPLE),Cube)
 	CFLAGS += -DEXAMPLE_CUBE
 	EXAMPLE_SRC = Cube.cpp
 	EXAMPLE_DIR = src/examples/example_cube
+else ifeq ($(EXAMPLE),Instanced)
+	CFLAGS += -DEXAMPLE_INSTANCED
+	EXAMPLE_SRC = Instanced.cpp
+	EXAMPLE_DIR = src/examples/example_instanced
 else ifeq ($(EXAMPLE),Shader)
 	CFLAGS += -DEXAMPLE_SHADER
 	EXAMPLE_SRC = Shader.cpp

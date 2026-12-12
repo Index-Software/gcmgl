@@ -183,17 +183,15 @@ public:
 		const CMatrix4* pViewProjection = GCMGL_NULL,
 		const CVector3* pAABBCenter = GCMGL_NULL,
 		const CVector3* pAABBExtent = GCMGL_NULL) GCMGL_OVERRIDE;
-	virtual void DrawInstanced(
-		uint32 vertexCount,
-		uint32 instanceCount,
-		const CMatrix4* pMatrices,
-		const CVertexLayout* pInstanceLayout = GCMGL_NULL) GCMGL_OVERRIDE;
 	virtual void DrawIndexedInstanced(
 		uint32 indexCount,
+		uint32 startIndex,
+		int32 baseVertex,
+		uint32 vertexCount,
+		BufferHandle hInstanceBuffer,
+		uint32 firstInstance,
 		uint32 instanceCount,
-		const CMatrix4* pMatrices,
-		uint32 startIndex = 0,
-		const CVertexLayout* pInstanceLayout = GCMGL_NULL) GCMGL_OVERRIDE;
+		const CVertexLayout& instanceLayout) GCMGL_OVERRIDE;
 
 	// Pipeline
 	uint32 GetVertexSemanticAttributeIndex(VertexSemantic_t::Enum vertexSemantic);
@@ -235,12 +233,6 @@ protected:
 		CUtlMap<uint32, int32> m_UniformBlockIndices;
 	};
 
-	static const int32 s_MaxInstanceStagingBuffers = 16;
-	static const uint32 s_MaxIndexedInstancesPerDraw = 4096;
-
-	uint64 m_InstanceVertexBufferSizes[s_MaxInstanceStagingBuffers];
-	uint32 m_InstanceVertexBuffers[s_MaxInstanceStagingBuffers];
-	CUtlVector<float32> m_InstanceScratch;
 	StagingBuffer_t m_StagingVertexBuffer[2];
 	StagingBuffer_t m_StagingIndexBuffer[2];
 	CUtlMap<BufferHandle, BufferResource_t, 1024> m_BufferResources;
@@ -302,7 +294,6 @@ private:
 	bool m_HasS3TCSRGB;
 	uint32 m_MaxFrameLatency;
 	uint32 m_TargetHeight;
-	int32 m_InstanceBufferIndex;
 	uint32 m_BoundAttributeSlots;
 	float32 m_MaxAnisoLevel;
 	RenderTargetHandle m_hIntermediateTarget;

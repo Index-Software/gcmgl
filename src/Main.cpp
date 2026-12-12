@@ -39,6 +39,8 @@
 #include "examples/example_batch/Batch.h"
 #elif defined(EXAMPLE_BATCH_INSTANCED)
 #include "examples/example_batchInstanced/BatchInstanced.h"
+#elif defined(EXAMPLE_INSTANCED)
+#include "examples/example_instanced/Instanced.h"
 #endif // EXAMPLE_TRIANGLE
 
 int main(int argc, char* argv[])
@@ -148,6 +150,12 @@ int main(int argc, char* argv[])
 		windowConfig);
 #elif defined(EXAMPLE_BATCH_INSTANCED)
 	result = RunBatchInstancedExample(
+		windowManager,
+		pRenderer,
+		pWindow,
+		windowConfig);
+#elif defined(EXAMPLE_INSTANCED)
+	result = RunInstancedExample(
 		windowManager,
 		pRenderer,
 		pWindow,

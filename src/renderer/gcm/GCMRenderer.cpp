@@ -250,7 +250,6 @@ CGCMRenderer::CGCMRenderer() :
 	m_pMultisampleDepth(GCMGL_NULL),
 	m_HostSize(0),
 	m_StagingIndex(0),
-	m_InstanceBufferIndex(0),
 	m_hVertexConstantsProgram(0),
 	m_BaseVertex(0),
 	m_BoundAttributeSlots(0),
@@ -457,15 +456,6 @@ void CGCMRenderer::Shutdown()
 		}
 	}
 
-	for (int32 i = 0; i < s_MaxInstanceStagingBuffers; i++)
-	{
-		if (m_InstanceBuffers[i].m_pPtr)
-		{
-			m_DynamicHeap.Free(m_InstanceBuffers[i].m_Alloc);
-			m_InstanceBuffers[i].m_pPtr = GCMGL_NULL;
-		}
-	}
-
 	for (int32 i = m_TextureResources.FirstInorder();
 		m_TextureResources.IsValidIndex(i);
 		i = m_TextureResources.NextInorder(i))
@@ -582,7 +572,6 @@ void CGCMRenderer::BeginFrame()
 
 	m_StateDirtyFlags = StateDirtyFlags_t::All;
 	m_BoundAttributeSlots = s_AllVertexAttributeSlots;
-	m_InstanceBufferIndex = 0;
 
 	m_IsTextureCacheDirty = true;
 	m_IsVertexCacheDirty = true;
@@ -1659,14 +1648,15 @@ void CGCMRenderer::DestroyBuffer(BufferHandle hBuffer)
 
 	m_BufferResources.Remove(hBuffer);
 
-	for (int32 i = m_InstanceCache.Count() - 1; i >= 0; i--)
+
+	for (int32 i = m_ReplicatedIndexCache.Count() - 1; i >= 0; i--)
 	{
-		if (m_InstanceCache[i].m_hVertexBuffer == hBuffer ||
-			m_InstanceCache[i].m_hIndexBuffer == hBuffer)
+		if (m_ReplicatedIndexCache.Key(i).m_hIndexBuffer == hBuffer)
 		{
-			DestroyBuffer(m_InstanceCache[i].m_hExpandedBuffer);
-			DestroyBuffer(m_InstanceCache[i].m_hInstanceBuffer);
-			m_InstanceCache.RemoveAt(i);
+			const BufferHandle hReplicated =
+				m_ReplicatedIndexCache.Element(i).m_hReplicatedBuffer;
+			m_ReplicatedIndexCache.RemoveAt(i);
+			DestroyBuffer(hReplicated);
 		}
 	}
 }
@@ -3090,71 +3080,208 @@ void CGCMRenderer::DrawIndexed(
 	GCMGL_STATS_ADD(m_Stats.m_Triangles, indexCount / 3);
 }
 
-#ifdef SHADER_INSTANCING_ENABLED
-void CGCMRenderer::DrawInstanced(
+
+void CGCMRenderer::DrawIndexedInstanced(
+	uint32 indexCount,
+	uint32 startIndex,
+	int32 baseVertex,
 	uint32 vertexCount,
+	BufferHandle hInstanceBuffer,
+	uint32 firstInstance,
 	uint32 instanceCount,
-	const CMatrix4* pMatrices,
-	const CVertexLayout* pInstanceLayout)
+	const CVertexLayout& instanceLayout)
 {
-	if (instanceCount == 0 || !pInstanceLayout) return;
+	if (instanceCount == 0 || indexCount == 0 || vertexCount == 0) return;
+
+	if (vertexCount > 65535)
+	{
+		Warning(
+			"[CGCMRenderer] Vertex count %u exceeds frequency divider range\n",
+			vertexCount);
+
+		return;
+	}
 
 	const ShaderProgramHandle hProgram = m_PipelineState.m_hShaderProgram;
 	if (!hProgram) return;
 
-	int32 programIndex = m_ProgramResources.Find(hProgram);
-	if (programIndex == m_ProgramResources.InvalidIndex()) return;
+	const BufferHandle hVertexBuffer = m_PipelineState.m_hVertexBuffer;
+	const BufferHandle hIndexBuffer = m_PipelineState.m_hIndexBuffer;
+	if (!hVertexBuffer || !hIndexBuffer || !hInstanceBuffer) return;
+	if (!m_PipelineState.m_pVertexLayout) return;
 
-	const CUtlVector<VertexAttribute_t>& attributes =
-		pInstanceLayout->GetAttributes();
-	const uint32 instanceStride = pInstanceLayout->GetStride();
-
-	WaitPendingFrames();
-
-	StagingBuffer_t& instanceBuffer = m_InstanceBuffers[m_InstanceBufferIndex];
-	const uint32 alignedSize = ((instanceCount * instanceStride) + 127) & ~127;
-
-	if (instanceBuffer.m_Size < alignedSize)
+	int32 vertexBufferIndex = m_BufferResources.Find(hVertexBuffer);
+	int32 indexBufferIndex = m_BufferResources.Find(hIndexBuffer);
+	int32 instanceBufferIndex = m_BufferResources.Find(hInstanceBuffer);
+	if (vertexBufferIndex == m_BufferResources.InvalidIndex() ||
+		indexBufferIndex == m_BufferResources.InvalidIndex() ||
+		instanceBufferIndex == m_BufferResources.InvalidIndex())
 	{
-		if (instanceBuffer.m_pPtr) m_DynamicHeap.Free(instanceBuffer.m_Alloc);
-		instanceBuffer.m_Alloc = m_DynamicHeap.Alloc(alignedSize, 128);
-		instanceBuffer.m_pPtr = instanceBuffer.m_Alloc.m_pPtr;
-		if (!instanceBuffer.m_pPtr)
+		Warning("[CGCMRenderer] Invalid buffer handle for instanced draw\n");
+
+		return;
+	}
+
+	const IndexFormat_t::Enum sourceFormat =
+		m_BufferResources.Element(indexBufferIndex).m_IndexFormat;
+	const uint64 indexOffset = m_PipelineState.m_IndexOffset +
+		uint64(startIndex) * GetIndexSize(sourceFormat);
+	const uint32 drawInstanceCount = instanceCount < s_MaxInstancesPerDraw
+		? instanceCount
+		: s_MaxInstancesPerDraw;
+	uint32 neededCopies = 1;
+	while (neededCopies < drawInstanceCount)
+	{
+		neededCopies <<= 1;
+	}
+
+	ReplicatedIndexCacheKey_t cacheKey;
+	cacheKey.m_hIndexBuffer = hIndexBuffer;
+	cacheKey.m_IndexOffset = indexOffset;
+	cacheKey.m_IndexCount = indexCount;
+	cacheKey.m_VertexCount = vertexCount;
+	int32 cacheIndex = m_ReplicatedIndexCache.Find(cacheKey);
+	bool needsBuild = cacheIndex == m_ReplicatedIndexCache.InvalidIndex() ||
+		m_ReplicatedIndexCache.Element(cacheIndex).m_CopyCount <
+			neededCopies;
+
+	if (needsBuild)
+	{
+		const IndexFormat_t::Enum replicatedFormat =
+			uint64(neededCopies) * vertexCount <= 65536
+				? IndexFormat_t::UInt16
+				: IndexFormat_t::UInt32;
+		const uint32 replicatedSize = neededCopies * indexCount *
+			GetIndexSize(replicatedFormat);
+		RSXAllocation_t replicatedAlloc = m_StaticHeap.Alloc(
+			replicatedSize, 128);
+		if (!replicatedAlloc.m_pPtr)
 		{
-			Warning("[CGCMRenderer] Staging heap OOM for instance buffer\n");
+			Warning(
+				"[CGCMRenderer] Static heap OOM for replicated index buffer\n");
 
 			return;
 		}
-		instanceBuffer.m_Size = alignedSize;
-	}
 
-	float32* pInst = reinterpret_cast<float32*>(instanceBuffer.m_pPtr);
-	for (uint32 i = 0; i < instanceCount; i++)
-	{
-		const CMatrix4& matrix = pMatrices[i];
-		for (uint32 row = 0; row < 4; row++)
+		const uint8* pIndexData = reinterpret_cast<const uint8*>(
+			m_BufferResources.Element(indexBufferIndex).m_pPtr) + indexOffset;
+		const uint16* pShortIndices =
+			reinterpret_cast<const uint16*>(pIndexData);
+		const uint32* pIndices = reinterpret_cast<const uint32*>(pIndexData);
+		uint8* pDst = reinterpret_cast<uint8*>(replicatedAlloc.m_pPtr);
+		uint16* pDstShort = reinterpret_cast<uint16*>(pDst);
+		uint32* pDstInt = reinterpret_cast<uint32*>(pDst);
+		for (uint32 copy = 0; copy < neededCopies; copy++)
 		{
-			*pInst++ = matrix.m_Data[row];
-			*pInst++ = matrix.m_Data[4 + row];
-			*pInst++ = matrix.m_Data[8 + row];
-			*pInst++ = matrix.m_Data[12 + row];
+			for (uint32 j = 0; j < indexCount; j++)
+			{
+				const uint32 index = sourceFormat == IndexFormat_t::UInt16
+					? pShortIndices[j]
+					: pIndices[j];
+				const uint32 replicatedIndex = index + copy * vertexCount;
+				if (replicatedFormat == IndexFormat_t::UInt16)
+				{
+					pDstShort[copy * indexCount + j] =
+						uint16(replicatedIndex);
+				}
+				else
+				{
+					pDstInt[copy * indexCount + j] = replicatedIndex;
+				}
+			}
+		}
+
+		__sync_synchronize();
+
+		BufferResource_t replicatedResource;
+		replicatedResource.m_pPtr = replicatedAlloc.m_pPtr;
+		replicatedResource.m_Offset = replicatedAlloc.m_Offset;
+		replicatedResource.m_Size = replicatedSize;
+		replicatedResource.m_Alloc = replicatedAlloc;
+		replicatedResource.m_IndexFormat = replicatedFormat;
+		const BufferHandle hReplicated = AllocHandle();
+		if (m_BufferResources.Insert(hReplicated, replicatedResource) == -1)
+		{
+			m_StaticHeap.Free(replicatedAlloc);
+
+			return;
+		}
+		GCMGL_STATS_ADD(m_BufferBytes, replicatedSize);
+		m_IsVertexCacheDirty = true;
+
+		if (cacheIndex != m_ReplicatedIndexCache.InvalidIndex())
+		{
+			const BufferHandle hOldReplicated =
+				m_ReplicatedIndexCache.Element(cacheIndex).m_hReplicatedBuffer;
+			ReplicatedIndexCache_t& cacheEntry =
+				m_ReplicatedIndexCache.Element(cacheIndex);
+			cacheEntry.m_hReplicatedBuffer = hReplicated;
+			cacheEntry.m_CopyCount = neededCopies;
+			cacheEntry.m_ReplicatedSize = replicatedSize;
+			cacheEntry.m_ReplicatedFormat = replicatedFormat;
+
+			// Rebuilds are rare; DestroyBuffer waits for GPU idle
+			if (hOldReplicated) DestroyBuffer(hOldReplicated);
+		}
+		else
+		{
+			ReplicatedIndexCache_t cacheEntry;
+			cacheEntry.m_hReplicatedBuffer = hReplicated;
+			cacheEntry.m_CopyCount = neededCopies;
+			cacheEntry.m_ReplicatedSize = replicatedSize;
+			cacheEntry.m_ReplicatedFormat = replicatedFormat;
+			if (m_ReplicatedIndexCache.Insert(cacheKey, cacheEntry) == -1)
+			{
+				DestroyBuffer(hReplicated);
+
+				return;
+			}
+		}
+
+		cacheIndex = m_ReplicatedIndexCache.Find(cacheKey);
+		if (cacheIndex == m_ReplicatedIndexCache.InvalidIndex())
+		{
+			return;
+		}
+
+		vertexBufferIndex = m_BufferResources.Find(hVertexBuffer);
+		indexBufferIndex = m_BufferResources.Find(hIndexBuffer);
+		instanceBufferIndex = m_BufferResources.Find(hInstanceBuffer);
+		if (vertexBufferIndex == m_BufferResources.InvalidIndex() ||
+			indexBufferIndex == m_BufferResources.InvalidIndex() ||
+			instanceBufferIndex == m_BufferResources.InvalidIndex())
+		{
+			return;
 		}
 	}
 
-	__sync_synchronize();
+	const ReplicatedIndexCache_t cache =
+		m_ReplicatedIndexCache.Element(cacheIndex);
+	int32 replicatedBufferIndex = m_BufferResources.Find(
+		cache.m_hReplicatedBuffer);
+	if (replicatedBufferIndex == m_BufferResources.InvalidIndex())
+	{
+		return;
+	}
 
-	SetBaseVertex(0);
+	SetBaseVertex(baseVertex);
 	FlushPipelineState();
-
 	ApplyVertexConstants(hProgram);
 	ApplyFragmentConstants(hProgram);
+	InvalidateCachesIfDirty();
 
-	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_DIVIDE);
-
-	uint32 instanceSlots = 0;
-	for (int32 i = 0; i < attributes.Count(); i++)
+	const BufferResource_t& vertexResource =
+		m_BufferResources.Element(vertexBufferIndex);
+	const uint32 vertexStride = m_PipelineState.m_VertexStride
+		? m_PipelineState.m_VertexStride
+		: m_PipelineState.m_pVertexLayout->GetStride();
+	uint16 moduloMask = 0;
+	const CUtlVector<VertexAttribute_t>& vertexAttributes =
+		m_PipelineState.m_pVertexLayout->GetAttributes();
+	for (int32 i = 0; i < vertexAttributes.Count(); i++)
 	{
-		const VertexAttribute_t& attribute = attributes[i];
+		const VertexAttribute_t& attribute = vertexAttributes[i];
+		if (attribute.m_Name.IsEmpty()) continue;
 		if (attribute.m_VertexSemantic == VertexSemantic_t::Unspecified)
 		{
 			continue;
@@ -3164,260 +3291,157 @@ void CGCMRenderer::DrawInstanced(
 			attribute.m_VertexSemantic);
 		if (attributeLocation == 0xFFFFFFFF) continue;
 
+		uint32 components;
+		uint8 dataType;
+		switch (attribute.m_Format)
+		{
+			case VertexFormat_t::Float:
+				components = 1;
+				dataType = GCM_VERTEX_DATA_TYPE_F32;
+
+				break;
+			case VertexFormat_t::Float2:
+				components = 2;
+				dataType = GCM_VERTEX_DATA_TYPE_F32;
+
+				break;
+			case VertexFormat_t::Float3:
+				components = 3;
+				dataType = GCM_VERTEX_DATA_TYPE_F32;
+
+				break;
+			case VertexFormat_t::UByte4_Norm:
+				components = 4;
+				dataType = GCM_VERTEX_DATA_TYPE_U8;
+
+				break;
+			case VertexFormat_t::Short4_Norm:
+				components = 4;
+				dataType = s_VertexDataTypeS16Norm;
+
+				break;
+			case VertexFormat_t::Half2:
+				components = 2;
+				dataType = s_VertexDataTypeF16;
+
+				break;
+			default:
+				components = 4;
+				dataType = GCM_VERTEX_DATA_TYPE_F32;
+
+				break;
+		}
+
+		void* pAttributePtr =
+			reinterpret_cast<char*>(vertexResource.m_pPtr) +
+			m_PipelineState.m_VertexOffset + attribute.m_Offset +
+			baseVertex * int32(vertexStride);
+		uint32 attributeOffset;
+		rsxAddressToOffset(pAttributePtr, &attributeOffset);
 		rsxBindVertexArrayAttrib(
 			context,
-			attributeLocation,
+			uint8(attributeLocation),
 			uint16(vertexCount),
-			instanceBuffer.m_Alloc.m_Offset + attribute.m_Offset,
-			uint8(instanceStride),
-			4,
-			GCM_VERTEX_DATA_TYPE_F32,
+			attributeOffset,
+			uint8(vertexStride),
+			uint8(components),
+			dataType,
 			GCM_LOCATION_RSX);
-		instanceSlots |= 1u << attributeLocation;
+		moduloMask |= uint16(1u << attributeLocation);
 	}
-
-	rsxInvalidateVertexCache(context);
-	rsxInvalidateTextureCache(context, GCM_INVALIDATE_TEXTURE);
-
-	rsxDrawVertexArray(
-		context,
-		GCM_TYPE_TRIANGLES,
-		0,
-		instanceCount * vertexCount);
-
-	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
-	GCMGL_STATS_ADD(m_Stats.m_Triangles, uint64(vertexCount / 3) * instanceCount);
-
-	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_MODULO);
-
-	UnbindInstanceAttributes(instanceSlots);
-
-	rsxFlushBuffer(context);
-
-	m_InstanceBufferIndex =
-		(m_InstanceBufferIndex + 1) % s_MaxInstanceStagingBuffers;
-}
-
-void CGCMRenderer::DrawIndexedInstanced(
-	uint32 indexCount,
-	uint32 instanceCount,
-	const CMatrix4* pMatrices,
-	uint32 startIndex,
-	const CVertexLayout* pInstanceLayout)
-{
-	if (instanceCount == 0 || !pInstanceLayout || !pMatrices) return;
-
-	const ShaderProgramHandle hProgram = m_PipelineState.m_hShaderProgram;
-	if (!hProgram) return;
-
-	const BufferHandle hVertexBuffer = m_PipelineState.m_hVertexBuffer;
-	const BufferHandle hIndexBuffer = m_PipelineState.m_hIndexBuffer;
-	const uint32 vertexStride = m_PipelineState.m_VertexStride;
-	if (!hVertexBuffer || !hIndexBuffer) return;
-
-	int32 indexBufferIndex = m_BufferResources.Find(hIndexBuffer);
-	if (indexBufferIndex == m_BufferResources.InvalidIndex()) return;
-
-	const IndexFormat_t::Enum indexFormat =
-		m_BufferResources.Element(indexBufferIndex).m_IndexFormat;
-	const uint64 indexOffset = m_PipelineState.m_IndexOffset +
-		uint64(startIndex) * GetIndexSize(indexFormat);
-
-	int32 cacheIndex = -1;
-	for (int32 i = 0; i < m_InstanceCache.Count(); i++)
-	{
-		const InstanceCache_t& instanceCache = m_InstanceCache[i];
-		if (instanceCache.m_pMatrices == pMatrices &&
-			instanceCache.m_hVertexBuffer == hVertexBuffer &&
-			instanceCache.m_hIndexBuffer == hIndexBuffer &&
-			instanceCache.m_IndexOffset == indexOffset &&
-			instanceCache.m_IndexCount == indexCount &&
-			instanceCache.m_InstanceCount == instanceCount)
-		{
-			cacheIndex = i;
-
-			break;
-		}
-	}
-
-	if (cacheIndex == -1)
-	{
-		int32 vertexBufferIndex = m_BufferResources.Find(hVertexBuffer);
-		if (vertexBufferIndex == m_BufferResources.InvalidIndex()) return;
-
-		const uint32 expandedSize = instanceCount * indexCount * vertexStride;
-		const uint32 alignedSize = (expandedSize + 4096 + 127) & ~127;
-		RSXAllocation_t expandedAlloc = m_StaticHeap.Alloc(alignedSize, 128);
-		if (!expandedAlloc.m_pPtr) return;
-		void* pExpanded = expandedAlloc.m_pPtr;
-
-		const uint8* pSrc = reinterpret_cast<const uint8*>(
-			m_BufferResources.Element(vertexBufferIndex).m_pPtr);
-		const uint8* pIndexData = reinterpret_cast<const uint8*>(
-			m_BufferResources.Element(indexBufferIndex).m_pPtr) + indexOffset;
-		const uint16* pShortIndices =
-			reinterpret_cast<const uint16*>(pIndexData);
-		const uint32* pIndices = reinterpret_cast<const uint32*>(pIndexData);
-		uint8* pDst = reinterpret_cast<uint8*>(pExpanded);
-		for (uint32 i = 0; i < instanceCount; i++)
-		{
-			for (uint32 j = 0; j < indexCount; j++)
-			{
-				const uint32 index = indexFormat == IndexFormat_t::UInt16
-					? pShortIndices[j]
-					: pIndices[j];
-				memcpy(
-					pDst + (i * indexCount + j) * vertexStride,
-					pSrc + index * vertexStride,
-					vertexStride);
-			}
-		}
-
-		__sync_synchronize();
-
-		BufferResource_t expandedResource;
-		expandedResource.m_pPtr = pExpanded;
-		expandedResource.m_Offset = expandedAlloc.m_Offset;
-		expandedResource.m_Size = expandedSize;
-		expandedResource.m_Alloc = expandedAlloc;
-		expandedResource.m_IndexFormat = IndexFormat_t::UInt32;
-		const BufferHandle hExpanded = AllocHandle();
-		m_BufferResources.Insert(hExpanded, expandedResource);
-		GCMGL_STATS_ADD(m_BufferBytes, expandedSize);
-
-		const uint32 instanceStride = pInstanceLayout->GetStride();
-		const uint32 instanceDataSize = instanceCount * instanceStride;
-		const uint32 instanceDataAlignedSize = (instanceDataSize + 127) & ~127;
-		RSXAllocation_t instanceDataAlloc = m_StaticHeap.Alloc(
-			instanceDataAlignedSize, 128);
-		if (!instanceDataAlloc.m_pPtr) return;
-		void* pInstanceData = instanceDataAlloc.m_pPtr;
-
-		float32* pInst = reinterpret_cast<float32*>(pInstanceData);
-		for (uint32 i = 0; i < instanceCount; i++)
-		{
-			const CMatrix4& matrix = pMatrices[i];
-			for (uint32 row = 0; row < 4; row++)
-			{
-				*pInst++ = matrix.m_Data[row];
-				*pInst++ = matrix.m_Data[4 + row];
-				*pInst++ = matrix.m_Data[8 + row];
-				*pInst++ = matrix.m_Data[12 + row];
-			}
-		}
-
-		__sync_synchronize();
-
-		BufferResource_t instanceDataResource;
-		instanceDataResource.m_pPtr = pInstanceData;
-		instanceDataResource.m_Offset = instanceDataAlloc.m_Offset;
-		instanceDataResource.m_Size = instanceDataSize;
-		instanceDataResource.m_Alloc = instanceDataAlloc;
-		instanceDataResource.m_IndexFormat = IndexFormat_t::UInt32;
-		const BufferHandle hInstanceBuffer = AllocHandle();
-		m_BufferResources.Insert(hInstanceBuffer, instanceDataResource);
-		GCMGL_STATS_ADD(m_BufferBytes, instanceDataSize);
-
-		InstanceCache_t instanceCache;
-		instanceCache.m_pMatrices = pMatrices;
-		instanceCache.m_hVertexBuffer = hVertexBuffer;
-		instanceCache.m_hIndexBuffer = hIndexBuffer;
-		instanceCache.m_hExpandedBuffer = hExpanded;
-		instanceCache.m_hInstanceBuffer = hInstanceBuffer;
-		instanceCache.m_IndexOffset = indexOffset;
-		instanceCache.m_IndexCount = indexCount;
-		instanceCache.m_InstanceCount = instanceCount;
-		cacheIndex = m_InstanceCache.AddToTail(instanceCache);
-	}
-
-	const InstanceCache_t& instanceCache = m_InstanceCache[cacheIndex];
-
-	int32 instanceBufferIndex = m_BufferResources.Find(
-		instanceCache.m_hInstanceBuffer);
-	if (m_BufferResources.Find(instanceCache.m_hExpandedBuffer) ==
-		m_BufferResources.InvalidIndex() ||
-		instanceBufferIndex == m_BufferResources.InvalidIndex()) return;
 
 	const BufferResource_t& instanceResource =
 		m_BufferResources.Element(instanceBufferIndex);
-	const CUtlVector<VertexAttribute_t>& attributes =
-		pInstanceLayout->GetAttributes();
-	const uint32 instanceStride = pInstanceLayout->GetStride();
-
-	const BufferHandle hOriginalVertexBuffer = m_PipelineState.m_hVertexBuffer;
-	m_PipelineState.m_hVertexBuffer = instanceCache.m_hExpandedBuffer;
-	m_StateDirtyFlags = m_StateDirtyFlags | StateDirtyFlags_t::VertexBuffer;
-	SetBaseVertex(0);
-	FlushPipelineState();
-	m_PipelineState.m_hVertexBuffer = hOriginalVertexBuffer;
-	m_StateDirtyFlags = m_StateDirtyFlags | StateDirtyFlags_t::VertexBuffer;
-	ApplyVertexConstants(hProgram);
-	ApplyFragmentConstants(hProgram);
-
-	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_DIVIDE);
-
-	uint32 instanceSlots = 0;
-	for (int32 i = 0; i < attributes.Count(); i++)
+	const BufferResource_t& replicatedResource =
+		m_BufferResources.Element(replicatedBufferIndex);
+	const uint32 instanceStride = instanceLayout.GetStride();
+	const CUtlVector<VertexAttribute_t>& instanceAttributes =
+		instanceLayout.GetAttributes();
+	uint32 remaining = instanceCount;
+	uint32 currentFirst = firstInstance;
+	while (remaining > 0)
 	{
-		const VertexAttribute_t& attribute = attributes[i];
-		if (attribute.m_VertexSemantic == VertexSemantic_t::Unspecified)
+		const uint32 subCount = remaining < cache.m_CopyCount
+			? remaining
+			: cache.m_CopyCount;
+		uint16 dividerMask = moduloMask;
+		uint32 instanceSlots = 0;
+		for (int32 i = 0; i < instanceAttributes.Count(); i++)
 		{
-			continue;
+			const VertexAttribute_t& attribute = instanceAttributes[i];
+			if (attribute.m_Name.IsEmpty()) continue;
+			if (attribute.m_VertexSemantic == VertexSemantic_t::Unspecified)
+			{
+				continue;
+			}
+
+			const uint32 attributeLocation = GetVertexSemanticAttributeIndex(
+				attribute.m_VertexSemantic);
+			if (attributeLocation == 0xFFFFFFFF) continue;
+
+			uint32 components = 4;
+			switch (attribute.m_Format)
+			{
+				case VertexFormat_t::Float:
+					components = 1;
+
+					break;
+				case VertexFormat_t::Float2:
+					components = 2;
+
+					break;
+				case VertexFormat_t::Float3:
+					components = 3;
+
+					break;
+				default:
+					components = 4;
+
+					break;
+			}
+
+			rsxBindVertexArrayAttrib(
+				context,
+				uint8(attributeLocation),
+				uint16(vertexCount),
+				instanceResource.m_Offset +
+					currentFirst * instanceStride + attribute.m_Offset,
+				uint8(instanceStride),
+				uint8(components),
+				GCM_VERTEX_DATA_TYPE_F32,
+				GCM_LOCATION_RSX);
+			instanceSlots |= 1u << attributeLocation;
+			dividerMask &= uint16(~(1u << attributeLocation));
 		}
 
-		const uint32 attributeLocation =
-			GetVertexSemanticAttributeIndex(attribute.m_VertexSemantic);
-		if (attributeLocation == 0xFFFFFFFF) continue;
-
-		rsxBindVertexArrayAttrib(
+		rsxSetFrequencyDividerOperation(context, dividerMask);
+		rsxInvalidateVertexCache(context);
+		rsxInvalidateTextureCache(context, GCM_INVALIDATE_TEXTURE);
+		rsxDrawIndexArray(
 			context,
-			attributeLocation,
-			uint16(indexCount),
-			instanceResource.m_Offset + attribute.m_Offset,
-			uint8(instanceStride),
-			4,
-			GCM_VERTEX_DATA_TYPE_F32,
+			GCM_TYPE_TRIANGLES,
+			replicatedResource.m_Offset,
+			subCount * indexCount,
+			cache.m_ReplicatedFormat == IndexFormat_t::UInt16
+				? GCM_INDEX_TYPE_16B
+				: GCM_INDEX_TYPE_32B,
 			GCM_LOCATION_RSX);
-		instanceSlots |= 1u << attributeLocation;
+
+		GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
+		GCMGL_STATS_ADD(
+			m_Stats.m_Triangles, uint64(indexCount / 3) * subCount);
+
+		UnbindInstanceAttributes(instanceSlots);
+		remaining -= subCount;
+		currentFirst += subCount;
 	}
 
-	rsxInvalidateVertexCache(context);
-	rsxInvalidateTextureCache(context, GCM_INVALIDATE_TEXTURE);
-	rsxDrawVertexArray(
-		context,
-		GCM_TYPE_TRIANGLES,
-		0,
-		instanceCount * indexCount);
-
-	GCMGL_STATS_ADD(m_Stats.m_DrawCalls, 1);
-	GCMGL_STATS_ADD(m_Stats.m_Triangles, uint64(indexCount / 3) * instanceCount);
-
-	rsxSetFrequencyDividerOperation(context, GCM_FREQUENCY_MODULO);
-
-	UnbindInstanceAttributes(instanceSlots);
+	rsxSetFrequencyDividerOperation(context, uint16(0xFFFF));
+	m_StateDirtyFlags = m_StateDirtyFlags | StateDirtyFlags_t::VertexBuffer;
 
 	rsxFlushBuffer(context);
 }
 
-#else // !SHADER_INSTANCING_ENABLED
-void CGCMRenderer::DrawInstanced(
-	uint32 vertexCount,
-	uint32 instanceCount,
-	const CMatrix4* pMatrices,
-	const CVertexLayout* pInstanceLayout)
-{
-	Warning("[CGCMRenderer] DrawInstanced not implemented\n");
-}
-void CGCMRenderer::DrawIndexedInstanced(
-	uint32 indexCount,
-	uint32 instanceCount,
-	const CMatrix4* pMatrices,
-	uint32 startIndex,
-	const CVertexLayout* pInstanceLayout)
-{
-	Warning("[CGCMRenderer] DrawIndexedInstanced not implemented\n");
-}
-#endif // !SHADER_INSTANCING_ENABLED
 
 uint32 CGCMRenderer::GetVertexSemanticAttributeIndex(
 	VertexSemantic_t::Enum vertexSemantic)

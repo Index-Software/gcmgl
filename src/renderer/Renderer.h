@@ -741,17 +741,15 @@ public:
 		uint32 startIndex = 0,
 		int32 baseVertex = 0,
 		bool isPerInstanceCull = true) = 0;
-	virtual void DrawInstanced(
-		uint32 vertexCount,
-		uint32 instanceCount,
-		const CMatrix4* pMatrices,
-		const CVertexLayout* pInstanceLayout = GCMGL_NULL) = 0;
 	virtual void DrawIndexedInstanced(
 		uint32 indexCount,
+		uint32 startIndex,
+		int32 baseVertex,
+		uint32 vertexCount,
+		BufferHandle hInstanceBuffer,
+		uint32 firstInstance,
 		uint32 instanceCount,
-		const CMatrix4* pMatrices,
-		uint32 startIndex = 0,
-		const CVertexLayout* pInstanceLayout = GCMGL_NULL) = 0;
+		const CVertexLayout& instanceLayout) = 0;
 
 	virtual void SetPipelineState(const PipelineState_t& state) = 0;
 	virtual void FlushPipelineState() = 0;

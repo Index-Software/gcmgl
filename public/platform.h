@@ -140,8 +140,6 @@ typedef double float64;
 #define SIMD_ENABLED
 #define THREADING_ENABLED
 
-#define SHADER_INSTANCING_ENABLED
-
 #define PS3_SPU_ENABLED
 
 #endif // PLATFORM_H

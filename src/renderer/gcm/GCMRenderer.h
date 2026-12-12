@@ -194,17 +194,15 @@ public:
 		const CMatrix4* pViewProjection = GCMGL_NULL,
 		const CVector3* pAABBCenter = GCMGL_NULL,
 		const CVector3* pAABBExtent = GCMGL_NULL) GCMGL_OVERRIDE;
-	virtual void DrawInstanced(
-		uint32 vertexCount,
-		uint32 instanceCount,
-		const CMatrix4* pMatrices,
-		const CVertexLayout* pInstanceLayout = GCMGL_NULL) GCMGL_OVERRIDE;
 	virtual void DrawIndexedInstanced(
 		uint32 indexCount,
+		uint32 startIndex,
+		int32 baseVertex,
+		uint32 vertexCount,
+		BufferHandle hInstanceBuffer,
+		uint32 firstInstance,
 		uint32 instanceCount,
-		const CMatrix4* pMatrices,
-		uint32 startIndex = 0,
-		const CVertexLayout* pInstanceLayout = GCMGL_NULL) GCMGL_OVERRIDE;
+		const CVertexLayout& instanceLayout) GCMGL_OVERRIDE;
 
 	// Pipeline
 	uint32 GetVertexSemanticAttributeIndex(
@@ -245,8 +243,6 @@ protected:
 		RSXAllocation_t m_Alloc;
 	};
 
-	static const int32 s_MaxInstanceStagingBuffers = 16;
-	StagingBuffer_t m_InstanceBuffers[s_MaxInstanceStagingBuffers];
 	StagingBuffer_t m_StagingVertexBuffer[2];
 	StagingBuffer_t m_StagingIndexBuffer[2];
 	CUtlMap<BufferHandle, BufferResource_t, 1024> m_BufferResources;
@@ -256,23 +252,71 @@ protected:
 	CRSXHeap m_StaticHeap;
 	CRSXHeap m_DynamicHeap;
 
-	struct InstanceCache_t
+	static const uint32 s_MaxInstancesPerDraw = 1024;
+
+	struct ReplicatedIndexCacheKey_t
 	{
-		const CMatrix4* m_pMatrices;
-		uint64 m_IndexOffset;
-		BufferHandle m_hVertexBuffer;
 		BufferHandle m_hIndexBuffer;
-		BufferHandle m_hExpandedBuffer;
-		BufferHandle m_hInstanceBuffer;
+		uint64 m_IndexOffset;
 		uint32 m_IndexCount;
-		uint32 m_InstanceCount;
+		uint32 m_VertexCount;
+
+		ReplicatedIndexCacheKey_t() :
+			m_hIndexBuffer(0),
+			m_IndexOffset(0),
+			m_IndexCount(0),
+			m_VertexCount(0)
+		{
+		}
+
+		bool operator==(const ReplicatedIndexCacheKey_t& other) const
+		{
+			return m_hIndexBuffer == other.m_hIndexBuffer &&
+				m_IndexOffset == other.m_IndexOffset &&
+				m_IndexCount == other.m_IndexCount &&
+				m_VertexCount == other.m_VertexCount;
+		}
+
+		bool operator<(const ReplicatedIndexCacheKey_t& other) const
+		{
+			if (m_hIndexBuffer != other.m_hIndexBuffer)
+			{
+				return m_hIndexBuffer < other.m_hIndexBuffer;
+			}
+			if (m_IndexOffset != other.m_IndexOffset)
+			{
+				return m_IndexOffset < other.m_IndexOffset;
+			}
+			if (m_IndexCount != other.m_IndexCount)
+			{
+				return m_IndexCount < other.m_IndexCount;
+			}
+
+			return m_VertexCount < other.m_VertexCount;
+		}
 	};
-	CUtlVector<InstanceCache_t> m_InstanceCache;
+
+	struct ReplicatedIndexCache_t
+	{
+		BufferHandle m_hReplicatedBuffer;
+		uint32 m_CopyCount;
+		uint32 m_ReplicatedSize;
+		IndexFormat_t::Enum m_ReplicatedFormat;
+
+		ReplicatedIndexCache_t() :
+			m_hReplicatedBuffer(0),
+			m_CopyCount(0),
+			m_ReplicatedSize(0),
+			m_ReplicatedFormat(IndexFormat_t::UInt16)
+		{
+		}
+	};
+	CUtlMap<ReplicatedIndexCacheKey_t, ReplicatedIndexCache_t, 1024>
+		m_ReplicatedIndexCache;
 
 #ifdef PS3_SPU_ENABLED
 	CSPUBatchTransformManager* m_pSPUBatchTransformManager;
 #endif // PS3_SPU_ENABLED
-	int32 m_InstanceBufferIndex;
 	int32 m_StagingIndex;
 
 	ShaderProgramHandle m_hVertexConstantsProgram;

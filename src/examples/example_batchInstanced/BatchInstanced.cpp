@@ -41,7 +41,7 @@ static const int32 s_MaxChunks =
 
 struct InstanceChunk_t
 {
-	CUtlVector<CMatrix4> m_Matrices;
+	int32 m_FirstInstance;
 	CVector3 m_AABBCenter;
 	CVector3 m_AABBExtent;
 	int32 m_InstanceCount;
@@ -263,7 +263,7 @@ int32 RunBatchInstancedExample(
 
 		InstanceChunk_t& instanceChunk = chunks[activeChunks];
 		instanceChunk.m_InstanceCount = chunkCount;
-		instanceChunk.m_Matrices.SetCount(chunkCount);
+		instanceChunk.m_FirstInstance = chunkStart;
 
 		float32 minX = 1e9f;
 		float32 maxX = -1e9f;
@@ -271,7 +271,6 @@ int32 RunBatchInstancedExample(
 		float32 maxZ = -1e9f;
 		for (int32 i = 0; i < chunkCount; i++)
 		{
-			instanceChunk.m_Matrices[i] = allMatrices[chunkStart + i];
 			const float32 px = allMatrices[chunkStart + i].m_Data[0];
 			const float32 pz = allMatrices[chunkStart + i].m_Data[4];
 			if (px < minX)
@@ -303,6 +302,27 @@ int32 RunBatchInstancedExample(
 		activeChunks++;
 		chunkIndex += chunkCount;
 	}
+
+
+	CUtlVector<float32> instanceData;
+	instanceData.SetCount(s_MaxInstances * 16);
+	for (int32 i = 0; i < s_MaxInstances; i++)
+	{
+		const CMatrix4& matrix = allMatrices[i];
+		float32* pInstance = instanceData.Base() + i * 16;
+		for (int32 row = 0; row < 4; row++)
+		{
+			pInstance[row * 4 + 0] = matrix.m_Data[row];
+			pInstance[row * 4 + 1] = matrix.m_Data[4 + row];
+			pInstance[row * 4 + 2] = matrix.m_Data[8 + row];
+			pInstance[row * 4 + 3] = matrix.m_Data[12 + row];
+		}
+	}
+
+	BufferHandle hInstanceBuffer = pRenderer->CreateVertexBuffer(
+		instanceData.Base(),
+		uint64(instanceData.Count()) * sizeof(float32),
+		BufferUsage_t::Static);
 
 	while (isRunning)
 	{
@@ -421,10 +441,13 @@ int32 RunBatchInstancedExample(
 			visibleChunks++;
 			pRenderer->DrawIndexedInstanced(
 				36,
-				uint32(instanceChunk.m_InstanceCount),
-				instanceChunk.m_Matrices.Base(),
 				0,
-				&instanceLayout);
+				0,
+				8,
+				hInstanceBuffer,
+				uint32(instanceChunk.m_FirstInstance),
+				uint32(instanceChunk.m_InstanceCount),
+				instanceLayout);
 		}
 
 		pRenderer->EndFrame();
@@ -452,6 +475,7 @@ int32 RunBatchInstancedExample(
 	pRenderer->DestroyBuffer(hConstantBuffer);
 	pRenderer->DestroyBuffer(hTimeBuffer);
 	pRenderer->DestroyBuffer(hCameraBuffer);
+	pRenderer->DestroyBuffer(hInstanceBuffer);
 	pRenderer->DestroyShaderProgram(hShaderProgram);
 
 	return 0;

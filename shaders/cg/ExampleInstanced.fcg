@@ -1,0 +1,33 @@
+//===----------------------------------------------------------------------===//
+//
+// Part of the gcmgl, under the MIT License.
+// See LICENSE for license information.
+// SPDX-License-Identifier: MIT
+//
+//===----------------------------------------------------------------------===//
+
+struct FragmentInput_t
+{
+    float3 normal : TEXCOORD0;
+    float3 color : COLOR;
+};
+
+struct FragmentOutput_t
+{
+    float4 color : COLOR;
+};
+
+FragmentOutput_t main(FragmentInput_t input)
+{
+    FragmentOutput_t output;
+
+    float3 lightDir = normalize(float3(0.35, 0.75, 0.45));
+    float3 normal = normalize(input.normal);
+    float dotNL = dot(normal, lightDir);
+    float diffuse = clamp((dotNL + 0.5) / 1.5, 0.0, 1.0);
+    float lighting = 0.35 + 0.65 * diffuse;
+
+    output.color = float4(input.color * lighting, 1.0);
+
+    return output;
+}
