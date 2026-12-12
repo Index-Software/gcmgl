@@ -1721,10 +1721,13 @@ TextureHandle CGLRenderer::CreateTextureCube(
 		format == TextureFormat_t::Depth24 ||
 		format == TextureFormat_t::Depth32F ||
 		format == TextureFormat_t::Depth24Stencil8);
+	const bool generateMips = mipCount == 1 && ppFaces && !isDepth;
 	glTexParameteri(
 		GL_TEXTURE_CUBE_MAP,
 		GL_TEXTURE_MIN_FILTER,
-		isDepth ? GL_LINEAR : GL_LINEAR_MIPMAP_LINEAR);
+		!isDepth && (mipCount > 1 || generateMips)
+			? GL_LINEAR_MIPMAP_LINEAR
+			: GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
 	GLenum internalFormat;
@@ -1814,14 +1817,14 @@ TextureHandle CGLRenderer::CreateTextureCube(
 			GL_TEXTURE_MAX_LEVEL,
 			static_cast<GLint>(mipCount - 1));
 	}
-	else if (!isDepth)
+	else if (generateMips)
 	{
 		glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
 	}
 
-	const uint32 textureMipCount = mipCount > 1
-		? mipCount
-		: (isDepth ? 1 : GetFullMipCount(size, size));
+	const uint32 textureMipCount = generateMips
+		? GetFullMipCount(size, size)
+		: mipCount;
 	const uint64 textureSize = GetUploadedTextureByteSize(
 		format, size, size, textureMipCount, 6);
 
