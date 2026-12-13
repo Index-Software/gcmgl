@@ -66,34 +66,6 @@ static const int32 s_SphereInstanceCount = 1024;
 static const int32 s_TotalInstanceCount =
 	s_CubeInstanceCount + s_SphereInstanceCount;
 
-
-static uint32 GetNeededCopies(uint32 instanceCount)
-{
-	const uint32 drawInstanceCount = instanceCount < 1024 ? instanceCount : 1024;
-	uint32 copies = 1;
-	while (copies < drawInstanceCount)
-	{
-		copies <<= 1;
-	}
-
-	return copies;
-}
-
-static uint32 GetReplicatedIndexBytes()
-{
-	const uint32 cubeCopies = GetNeededCopies(uint32(s_CubeInstanceCount));
-	const uint32 cubeBytes = cubeCopies *
-		uint32(s_CubeIndexCount) *
-		(uint64(cubeCopies) * uint32(s_CubeVertexCount) <= 65536 ? 2 : 4);
-	const uint32 sphereCopies =
-		GetNeededCopies(uint32(s_SphereInstanceCount / 2));
-	const uint32 sphereBytes = sphereCopies *
-		uint32(s_SphereIndexCount) *
-		(uint64(sphereCopies) * uint32(s_SphereVertexCount) <= 65536 ? 2 : 4);
-
-	return cubeBytes + sphereBytes;
-}
-
 int32 RunInstancedExample(
 	CWindowManager& windowManager,
 	IRenderer* pRenderer,
@@ -418,11 +390,12 @@ int32 RunInstancedExample(
 				pRenderer->GetMemoryStats();
 			printf(
 				"[Instanced] draws=%llu triangles=%llu "
-				"instances=%d replicatedIndexBytes=%u bufferBytes=%llu\n",
+				"instances=%d replicatedIndexBytes=%llu bufferBytes=%llu\n",
 				static_cast<unsigned long long>(stats.m_DrawCalls),
 				static_cast<unsigned long long>(stats.m_Triangles),
 				s_TotalInstanceCount,
-				GetReplicatedIndexBytes(),
+				static_cast<unsigned long long>(
+					memoryStats.m_ReplicatedIndexBytes),
 				static_cast<unsigned long long>(
 					memoryStats.m_BufferBytes));
 			fflush(stdout);

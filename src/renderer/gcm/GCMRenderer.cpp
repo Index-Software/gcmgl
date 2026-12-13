@@ -269,7 +269,8 @@ CGCMRenderer::CGCMRenderer() :
 	m_BufferBytes(0),
 	m_TextureBytes(0),
 	m_RenderTargetBytes(0),
-	m_MultisampleBytes(0)
+	m_MultisampleBytes(0),
+	m_ReplicatedIndexBytes(0)
 {
 	memset(&m_PostProcessState, 0, sizeof(m_PostProcessState));
 	memset(&m_MultisampleSurface, 0, sizeof(m_MultisampleSurface));
@@ -531,6 +532,8 @@ void CGCMRenderer::Shutdown()
 	m_TextureBytes = 0;
 	m_RenderTargetBytes = 0;
 	m_MultisampleBytes = 0;
+	m_ReplicatedIndexCache.RemoveAll();
+	m_ReplicatedIndexBytes = 0;
 
 	m_pHostAddr = GCMGL_NULL;
 	m_HostSize = 0;
@@ -1436,6 +1439,7 @@ RendererMemoryStats_t CGCMRenderer::GetMemoryStats() const
 	memoryStats.m_HeapUsedBytes = m_StaticHeap.GetUsedSize();
 	memoryStats.m_HeapSizeBytes = m_StaticHeap.GetSize();
 	memoryStats.m_HeapLargestFreeBytes = m_StaticHeap.GetLargestFreeSize();
+	memoryStats.m_ReplicatedIndexBytes = m_ReplicatedIndexBytes;
 
 	return memoryStats;
 #else // GCMGL_STATS
@@ -1655,8 +1659,14 @@ void CGCMRenderer::DestroyBuffer(BufferHandle hBuffer)
 		{
 			const BufferHandle hReplicated =
 				m_ReplicatedIndexCache.Element(i).m_hReplicatedBuffer;
+			if (m_ReplicatedIndexBytes >=
+				m_ReplicatedIndexCache.Element(i).m_ReplicatedSize)
+			{
+				m_ReplicatedIndexBytes -=
+					m_ReplicatedIndexCache.Element(i).m_ReplicatedSize;
+			}
 			m_ReplicatedIndexCache.RemoveAt(i);
-			DestroyBuffer(hReplicated);
+			if (hReplicated) DestroyBuffer(hReplicated);
 		}
 	}
 }
@@ -3141,117 +3151,178 @@ void CGCMRenderer::DrawIndexedInstanced(
 	cacheKey.m_IndexCount = indexCount;
 	cacheKey.m_VertexCount = vertexCount;
 	int32 cacheIndex = m_ReplicatedIndexCache.Find(cacheKey);
-	bool needsBuild = cacheIndex == m_ReplicatedIndexCache.InvalidIndex() ||
-		m_ReplicatedIndexCache.Element(cacheIndex).m_CopyCount <
-			neededCopies;
+	const bool hasCacheEntry =
+		cacheIndex != m_ReplicatedIndexCache.InvalidIndex();
+	const uint32 existingCopies = hasCacheEntry
+		? m_ReplicatedIndexCache.Element(cacheIndex).m_CopyCount
+		: 0;
+	const uint32 existingSize = hasCacheEntry
+		? m_ReplicatedIndexCache.Element(cacheIndex).m_ReplicatedSize
+		: 0;
 
-	if (needsBuild)
+	uint32 budgetedCopies = neededCopies;
+	while (budgetedCopies > 1)
 	{
-		const IndexFormat_t::Enum replicatedFormat =
-			uint64(neededCopies) * vertexCount <= 65536
+		const IndexFormat_t::Enum budgetedFormat =
+			uint64(budgetedCopies) * vertexCount <= 65536
 				? IndexFormat_t::UInt16
 				: IndexFormat_t::UInt32;
-		const uint32 replicatedSize = neededCopies * indexCount *
-			GetIndexSize(replicatedFormat);
-		RSXAllocation_t replicatedAlloc = m_StaticHeap.Alloc(
-			replicatedSize, 128);
-		if (!replicatedAlloc.m_pPtr)
+		const uint64 budgetedSize = uint64(budgetedCopies) * indexCount *
+			GetIndexSize(budgetedFormat);
+		if (budgetedSize <= s_MaxReplicatedIndexBytes &&
+			m_ReplicatedIndexBytes - existingSize + budgetedSize <=
+				s_MaxTotalReplicatedIndexBytes)
 		{
-			Warning(
-				"[CGCMRenderer] Static heap OOM for replicated index buffer\n");
+			break;
+		}
+		budgetedCopies >>= 1;
+	}
 
-			return;
+	bool needsBuild = budgetedCopies > existingCopies;
+	if (needsBuild)
+	{
+		uint32 buildCopies = budgetedCopies;
+		IndexFormat_t::Enum replicatedFormat = IndexFormat_t::UInt16;
+		uint32 replicatedSize = 0;
+		RSXAllocation_t replicatedAlloc;
+		while (buildCopies > existingCopies)
+		{
+			replicatedFormat =
+				uint64(buildCopies) * vertexCount <= 65536
+					? IndexFormat_t::UInt16
+					: IndexFormat_t::UInt32;
+			replicatedSize = uint32(uint64(buildCopies) * indexCount *
+				GetIndexSize(replicatedFormat));
+			replicatedAlloc = m_StaticHeap.Alloc(replicatedSize, 128);
+			if (replicatedAlloc.m_pPtr) break;
+			if (buildCopies == 1) break;
+
+			buildCopies >>= 1;
 		}
 
-		const uint8* pIndexData = reinterpret_cast<const uint8*>(
-			m_BufferResources.Element(indexBufferIndex).m_pPtr) + indexOffset;
-		const uint16* pShortIndices =
-			reinterpret_cast<const uint16*>(pIndexData);
-		const uint32* pIndices = reinterpret_cast<const uint32*>(pIndexData);
-		uint8* pDst = reinterpret_cast<uint8*>(replicatedAlloc.m_pPtr);
-		uint16* pDstShort = reinterpret_cast<uint16*>(pDst);
-		uint32* pDstInt = reinterpret_cast<uint32*>(pDst);
-		for (uint32 copy = 0; copy < neededCopies; copy++)
+		if (!replicatedAlloc.m_pPtr)
 		{
-			for (uint32 j = 0; j < indexCount; j++)
+			bool hasWarned = false;
+			ReplicatedIndexCache_t* pExistingEntry = GCMGL_NULL;
+			if (hasCacheEntry)
 			{
-				const uint32 index = sourceFormat == IndexFormat_t::UInt16
-					? pShortIndices[j]
-					: pIndices[j];
-				const uint32 replicatedIndex = index + copy * vertexCount;
-				if (replicatedFormat == IndexFormat_t::UInt16)
+				pExistingEntry = &m_ReplicatedIndexCache.Element(cacheIndex);
+				hasWarned = pExistingEntry->m_HasWarnedStaticHeapOOM;
+			}
+			if (!hasWarned)
+			{
+				Warning(
+					"[CGCMRenderer] Static heap OOM for replicated index buffer\n");
+				if (pExistingEntry)
 				{
-					pDstShort[copy * indexCount + j] =
-						uint16(replicatedIndex);
+					pExistingEntry->m_HasWarnedStaticHeapOOM = true;
 				}
 				else
 				{
-					pDstInt[copy * indexCount + j] = replicatedIndex;
+					ReplicatedIndexCache_t warnedEntry;
+					warnedEntry.m_HasWarnedStaticHeapOOM = true;
+					m_ReplicatedIndexCache.Insert(cacheKey, warnedEntry);
 				}
 			}
-		}
-
-		__sync_synchronize();
-
-		BufferResource_t replicatedResource;
-		replicatedResource.m_pPtr = replicatedAlloc.m_pPtr;
-		replicatedResource.m_Offset = replicatedAlloc.m_Offset;
-		replicatedResource.m_Size = replicatedSize;
-		replicatedResource.m_Alloc = replicatedAlloc;
-		replicatedResource.m_IndexFormat = replicatedFormat;
-		const BufferHandle hReplicated = AllocHandle();
-		if (m_BufferResources.Insert(hReplicated, replicatedResource) == -1)
-		{
-			m_StaticHeap.Free(replicatedAlloc);
-
-			return;
-		}
-		GCMGL_STATS_ADD(m_BufferBytes, replicatedSize);
-		m_IsVertexCacheDirty = true;
-
-		if (cacheIndex != m_ReplicatedIndexCache.InvalidIndex())
-		{
-			const BufferHandle hOldReplicated =
-				m_ReplicatedIndexCache.Element(cacheIndex).m_hReplicatedBuffer;
-			ReplicatedIndexCache_t& cacheEntry =
-				m_ReplicatedIndexCache.Element(cacheIndex);
-			cacheEntry.m_hReplicatedBuffer = hReplicated;
-			cacheEntry.m_CopyCount = neededCopies;
-			cacheEntry.m_ReplicatedSize = replicatedSize;
-			cacheEntry.m_ReplicatedFormat = replicatedFormat;
-
-			// Rebuilds are rare; DestroyBuffer waits for GPU idle
-			if (hOldReplicated) DestroyBuffer(hOldReplicated);
-		}
-		else
-		{
-			ReplicatedIndexCache_t cacheEntry;
-			cacheEntry.m_hReplicatedBuffer = hReplicated;
-			cacheEntry.m_CopyCount = neededCopies;
-			cacheEntry.m_ReplicatedSize = replicatedSize;
-			cacheEntry.m_ReplicatedFormat = replicatedFormat;
-			if (m_ReplicatedIndexCache.Insert(cacheKey, cacheEntry) == -1)
+			if (existingCopies == 0)
 			{
-				DestroyBuffer(hReplicated);
-
 				return;
 			}
 		}
-
-		cacheIndex = m_ReplicatedIndexCache.Find(cacheKey);
-		if (cacheIndex == m_ReplicatedIndexCache.InvalidIndex())
+		if (replicatedAlloc.m_pPtr)
 		{
-			return;
-		}
+			const uint8* pIndexData = reinterpret_cast<const uint8*>(
+				m_BufferResources.Element(indexBufferIndex).m_pPtr) + indexOffset;
+			const uint16* pShortIndices =
+				reinterpret_cast<const uint16*>(pIndexData);
+			const uint32* pIndices = reinterpret_cast<const uint32*>(pIndexData);
+			uint8* pDst = reinterpret_cast<uint8*>(replicatedAlloc.m_pPtr);
+			uint16* pDstShort = reinterpret_cast<uint16*>(pDst);
+			uint32* pDstInt = reinterpret_cast<uint32*>(pDst);
+			for (uint32 copy = 0; copy < buildCopies; copy++)
+			{
+				for (uint32 j = 0; j < indexCount; j++)
+				{
+					const uint32 index = sourceFormat == IndexFormat_t::UInt16
+						? pShortIndices[j]
+						: pIndices[j];
+					const uint32 replicatedIndex = index + copy * vertexCount;
+					if (replicatedFormat == IndexFormat_t::UInt16)
+					{
+						pDstShort[copy * indexCount + j] =
+							uint16(replicatedIndex);
+					}
+					else
+					{
+						pDstInt[copy * indexCount + j] = replicatedIndex;
+					}
+				}
+			}
 
-		vertexBufferIndex = m_BufferResources.Find(hVertexBuffer);
-		indexBufferIndex = m_BufferResources.Find(hIndexBuffer);
-		instanceBufferIndex = m_BufferResources.Find(hInstanceBuffer);
-		if (vertexBufferIndex == m_BufferResources.InvalidIndex() ||
-			indexBufferIndex == m_BufferResources.InvalidIndex() ||
-			instanceBufferIndex == m_BufferResources.InvalidIndex())
-		{
-			return;
+			__sync_synchronize();
+
+			BufferResource_t replicatedResource;
+			replicatedResource.m_pPtr = replicatedAlloc.m_pPtr;
+			replicatedResource.m_Offset = replicatedAlloc.m_Offset;
+			replicatedResource.m_Size = replicatedSize;
+			replicatedResource.m_Alloc = replicatedAlloc;
+			replicatedResource.m_IndexFormat = replicatedFormat;
+			const BufferHandle hReplicated = AllocHandle();
+			if (m_BufferResources.Insert(hReplicated, replicatedResource) == -1)
+			{
+				m_StaticHeap.Free(replicatedAlloc);
+
+				return;
+			}
+			GCMGL_STATS_ADD(m_BufferBytes, replicatedSize);
+			m_IsVertexCacheDirty = true;
+
+			if (cacheIndex != m_ReplicatedIndexCache.InvalidIndex())
+			{
+				const BufferHandle hOldReplicated =
+					m_ReplicatedIndexCache.Element(cacheIndex).m_hReplicatedBuffer;
+				ReplicatedIndexCache_t& cacheEntry =
+					m_ReplicatedIndexCache.Element(cacheIndex);
+				cacheEntry.m_hReplicatedBuffer = hReplicated;
+				cacheEntry.m_CopyCount = buildCopies;
+				cacheEntry.m_ReplicatedSize = replicatedSize;
+				cacheEntry.m_ReplicatedFormat = replicatedFormat;
+				m_ReplicatedIndexBytes =
+					m_ReplicatedIndexBytes - existingSize + replicatedSize;
+
+				if (hOldReplicated) DestroyBuffer(hOldReplicated);
+			}
+			else
+			{
+				ReplicatedIndexCache_t cacheEntry;
+				cacheEntry.m_hReplicatedBuffer = hReplicated;
+				cacheEntry.m_CopyCount = buildCopies;
+				cacheEntry.m_ReplicatedSize = replicatedSize;
+				cacheEntry.m_ReplicatedFormat = replicatedFormat;
+				if (m_ReplicatedIndexCache.Insert(cacheKey, cacheEntry) == -1)
+				{
+					DestroyBuffer(hReplicated);
+
+					return;
+				}
+				m_ReplicatedIndexBytes += replicatedSize;
+			}
+
+			cacheIndex = m_ReplicatedIndexCache.Find(cacheKey);
+			if (cacheIndex == m_ReplicatedIndexCache.InvalidIndex())
+			{
+				return;
+			}
+
+			vertexBufferIndex = m_BufferResources.Find(hVertexBuffer);
+			indexBufferIndex = m_BufferResources.Find(hIndexBuffer);
+			instanceBufferIndex = m_BufferResources.Find(hInstanceBuffer);
+			if (vertexBufferIndex == m_BufferResources.InvalidIndex() ||
+				indexBufferIndex == m_BufferResources.InvalidIndex() ||
+				instanceBufferIndex == m_BufferResources.InvalidIndex())
+			{
+				return;
+			}
 		}
 	}
 

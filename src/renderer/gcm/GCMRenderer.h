@@ -253,6 +253,9 @@ protected:
 	CRSXHeap m_DynamicHeap;
 
 	static const uint32 s_MaxInstancesPerDraw = 1024;
+	static const uint32 s_MaxReplicatedIndexBytes = 2 * 1024 * 1024;
+	static const uint32 s_MaxTotalReplicatedIndexBytes =
+		24 * 1024 * 1024;
 
 	struct ReplicatedIndexCacheKey_t
 	{
@@ -302,12 +305,14 @@ protected:
 		uint32 m_CopyCount;
 		uint32 m_ReplicatedSize;
 		IndexFormat_t::Enum m_ReplicatedFormat;
+		bool m_HasWarnedStaticHeapOOM;
 
 		ReplicatedIndexCache_t() :
 			m_hReplicatedBuffer(0),
 			m_CopyCount(0),
 			m_ReplicatedSize(0),
-			m_ReplicatedFormat(IndexFormat_t::UInt16)
+			m_ReplicatedFormat(IndexFormat_t::UInt16),
+			m_HasWarnedStaticHeapOOM(false)
 		{
 		}
 	};
@@ -470,6 +475,7 @@ private:
 	uint64 m_TextureBytes;
 	uint64 m_RenderTargetBytes;
 	uint64 m_MultisampleBytes;
+	uint32 m_ReplicatedIndexBytes;
 };
 
 #endif // GCM_RENDERER_H

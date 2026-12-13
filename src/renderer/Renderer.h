@@ -294,6 +294,7 @@ struct RendererMemoryStats_t
 	uint64 m_HeapUsedBytes;
 	uint64 m_HeapSizeBytes;
 	uint64 m_HeapLargestFreeBytes;
+	uint64 m_ReplicatedIndexBytes;
 
 	RendererMemoryStats_t() :
 		m_BufferBytes(0),
@@ -301,7 +302,8 @@ struct RendererMemoryStats_t
 		m_RenderTargetBytes(0),
 		m_HeapUsedBytes(0),
 		m_HeapSizeBytes(0),
-		m_HeapLargestFreeBytes(0)
+		m_HeapLargestFreeBytes(0),
+		m_ReplicatedIndexBytes(0)
 	{
 	}
 };
