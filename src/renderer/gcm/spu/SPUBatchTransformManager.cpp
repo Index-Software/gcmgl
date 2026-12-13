@@ -30,9 +30,11 @@ CSPUBatchTransformManager::CSPUBatchTransformManager()
 		m_pBatchJobs[i] = GCMGL_NULL;
 		m_SPUThreadIDs[i] = 0;
 		m_EventQueues[i] = 0;
+		m_BatchJobEventCounts[i] = 0;
 	}
 	m_SPUGroupID = 0;
 	m_IsShuttingDown = false;
+	m_HasBatchError = false;
 }
 
 CSPUBatchTransformManager::~CSPUBatchTransformManager()
@@ -292,6 +294,8 @@ SPUResult_t::Enum CSPUBatchTransformManager::BeginBatch(
 	uint32 vertexPosOffset,
 	uint32 baseVertex)
 {
+	m_HasBatchError = false;
+
 	if (m_IsShuttingDown)
 	{
 		return SPUResult_t::NotUsed;
@@ -396,8 +400,13 @@ SPUResult_t::Enum CSPUBatchTransformManager::BeginBatch(
 			{
 				m_pBatchJobs[i]->m_Command = SPU_BATCH_CMD_IDLE;
 				m_pBatchJobs[i]->m_Status = SPU_BATCH_STATUS_ERROR;
+				m_HasBatchError = true;
 
 				hasError = true;
+			}
+			else
+			{
+				m_BatchJobEventCounts[i]++;
 			}
 		}
 	}
@@ -407,27 +416,32 @@ SPUResult_t::Enum CSPUBatchTransformManager::BeginBatch(
 
 SPUResult_t::Enum CSPUBatchTransformManager::WaitBatch()
 {
-	bool hasError = false;
+	bool hasError = m_HasBatchError;
+	m_HasBatchError = false;
 
 	for (uint32 i = 0; i < s_BatchTransformSPUCount; i++)
 	{
-		if (!m_pBatchJobs[i] || m_pBatchJobs[i]->m_Command == SPU_BATCH_CMD_IDLE)
+		while (m_BatchJobEventCounts[i] > 0)
 		{
-			continue;
+			m_BatchJobEventCounts[i]--;
+
+			sys_event_t event;
+			if (sysEventQueueReceive(m_EventQueues[i], &event, 0) < 0)
+			{
+				hasError = true;
+			}
+			else if (static_cast<uint32>(event.data_2) ==
+				SPU_BATCH_STATUS_ERROR)
+			{
+				hasError = true;
+			}
 		}
 
-		sys_event_t event;
-		if (sysEventQueueReceive(m_EventQueues[i], &event, 0) < 0)
+		if (m_pBatchJobs[i])
 		{
-			hasError = true;
+			m_pBatchJobs[i]->m_Command = SPU_BATCH_CMD_IDLE;
+			m_pBatchJobs[i]->m_Status = SPU_BATCH_STATUS_IDLE;
 		}
-		else if (static_cast<uint32>(event.data_2) == SPU_BATCH_STATUS_ERROR)
-		{
-			hasError = true;
-		}
-
-		m_pBatchJobs[i]->m_Command = SPU_BATCH_CMD_IDLE;
-		m_pBatchJobs[i]->m_Status = SPU_BATCH_STATUS_IDLE;
 	}
 
 	return hasError ? SPUResult_t::Error : SPUResult_t::Success;

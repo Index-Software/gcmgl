@@ -65,14 +65,25 @@ private:
 	struct PendingDrawState_t
 	{
 		PipelineState_t m_PipelineState;
+		const char* m_pSrcVertexData;
+		const uint32* m_pSrcIndices;
+		const BatchChunkTransform_t* m_pTransforms;
 		BufferHandle m_hVertexBuffer;
 		BufferHandle m_hIndexBuffer;
 		uint32 m_TotalVertices;
 		uint32 m_TotalIndices;
 		uint32 m_StartIndex;
 		int32 m_BaseVertex;
+		uint32 m_SourceVertexCount;
+		uint32 m_SourceIndexCount;
+		uint32 m_ChunkSize;
+		uint32 m_VertexStride;
+		uint32 m_VertexPositionOffset;
 		bool m_IsIndexed;
+		bool m_HasVertexPos;
 	};
+
+	void TransformPendingBatch(const PendingDrawState_t& pendingDrawState);
 
 	PendingDrawState_t m_PendingDrawState;
 	bool m_HasPendingBatch;

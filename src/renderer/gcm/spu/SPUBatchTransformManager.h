@@ -48,6 +48,8 @@ private:
 	uint32 m_SPUThreadIDs[s_BatchTransformSPUCount];
 	uint32 m_SPUGroupID;
 	bool m_IsShuttingDown;
+	uint32 m_BatchJobEventCounts[s_BatchTransformSPUCount];
+	bool m_HasBatchError;
 };
 
 #endif // SPU_BATCH_TRANSFORM_MANAGER_H

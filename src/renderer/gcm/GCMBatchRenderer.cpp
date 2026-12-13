@@ -140,6 +140,66 @@ static void FrustumCullThread(void* pArg)
 }
 
 #ifdef PS3_SPU_ENABLED
+void CGCMBatchRenderer::TransformPendingBatch(
+	const PendingDrawState_t& pendingDrawState)
+{
+	const int32 vertexBufferIndex = m_BufferResources.Find(
+		pendingDrawState.m_hVertexBuffer);
+	if (vertexBufferIndex == m_BufferResources.InvalidIndex())
+	{
+		return;
+	}
+
+	char* pDstVertexData = static_cast<char*>(
+		m_BufferResources.Element(vertexBufferIndex).m_pPtr);
+	uint32* pDstIndexData = GCMGL_NULL;
+
+	if (pendingDrawState.m_IsIndexed)
+	{
+		const int32 indexBufferIndex = m_BufferResources.Find(
+			pendingDrawState.m_hIndexBuffer);
+		if (indexBufferIndex == m_BufferResources.InvalidIndex())
+		{
+			return;
+		}
+		pDstIndexData = static_cast<uint32*>(
+			m_BufferResources.Element(indexBufferIndex).m_pPtr);
+	}
+
+	for (uint32 i = 0; i < pendingDrawState.m_ChunkSize; i++)
+	{
+		char* pChunkVertexDst = pDstVertexData +
+			uint64(i) * pendingDrawState.m_SourceVertexCount *
+			pendingDrawState.m_VertexStride;
+		memcpy(
+			pChunkVertexDst,
+			pendingDrawState.m_pSrcVertexData,
+			uint64(pendingDrawState.m_SourceVertexCount) *
+			pendingDrawState.m_VertexStride);
+
+		if (pendingDrawState.m_HasVertexPos)
+		{
+			CBatchRenderer::TransformVertices(
+				pChunkVertexDst,
+				pendingDrawState.m_SourceVertexCount,
+				pendingDrawState.m_VertexStride,
+				pendingDrawState.m_VertexPositionOffset,
+				pendingDrawState.m_pTransforms[i].ToMatrix());
+		}
+
+		if (pendingDrawState.m_IsIndexed)
+		{
+			uint32* pChunkIndexDst = pDstIndexData +
+				uint64(i) * pendingDrawState.m_SourceIndexCount;
+			for (uint32 j = 0; j < pendingDrawState.m_SourceIndexCount; j++)
+			{
+				pChunkIndexDst[j] = pendingDrawState.m_pSrcIndices[j] +
+					i * pendingDrawState.m_SourceVertexCount;
+			}
+		}
+	}
+}
+
 void CGCMBatchRenderer::FlushPendingBatches()
 {
 	if (!m_HasPendingBatch)
@@ -147,17 +207,25 @@ void CGCMBatchRenderer::FlushPendingBatches()
 		return;
 	}
 
+	bool isTransformComplete = true;
+
 	if (m_pSPUBatchTransformManager)
 	{
 #ifdef GCMGL_DIAGNOSTICS
 		const uint64 waitStart = PerfTimer_Now();
 #endif // GCMGL_DIAGNOSTICS
-		m_pSPUBatchTransformManager->WaitBatch();
+		isTransformComplete = m_pSPUBatchTransformManager->WaitBatch() ==
+			SPUResult_t::Success;
 #ifdef GCMGL_DIAGNOSTICS
 		CNetPerfReporter::Add(
 			"spu_transform_wait_us",
 			PerfTimer_Now() - waitStart);
 #endif // GCMGL_DIAGNOSTICS
+	}
+
+	if (!isTransformComplete)
+	{
+		TransformPendingBatch(m_PendingDrawState);
 	}
 
 	const PendingDrawState_t& pendingDrawState = m_PendingDrawState;
@@ -738,6 +806,15 @@ void CGCMBatchRenderer::DrawBatchedChunk(
 	m_PendingDrawState.m_StartIndex = 0;
 	m_PendingDrawState.m_BaseVertex = 0;
 	m_PendingDrawState.m_IsIndexed = false;
+	m_PendingDrawState.m_pSrcVertexData = pSrcVertexData;
+	m_PendingDrawState.m_pSrcIndices = GCMGL_NULL;
+	m_PendingDrawState.m_pTransforms = &batchChunkTransforms[chunkStart];
+	m_PendingDrawState.m_SourceVertexCount = vertexCount;
+	m_PendingDrawState.m_SourceIndexCount = 0;
+	m_PendingDrawState.m_ChunkSize = chunkSize;
+	m_PendingDrawState.m_VertexStride = vertexStride;
+	m_PendingDrawState.m_VertexPositionOffset = vertexPosOffset;
+	m_PendingDrawState.m_HasVertexPos = hasVertexPos;
 
 	m_HasPendingBatch = true;
 #else // PS3_SPU_ENABLED
@@ -1094,6 +1171,15 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 	m_PendingDrawState.m_StartIndex = 0;
 	m_PendingDrawState.m_BaseVertex = 0;
 	m_PendingDrawState.m_IsIndexed = true;
+	m_PendingDrawState.m_pSrcVertexData = pSrcVertexData;
+	m_PendingDrawState.m_pSrcIndices = pSrcIndices;
+	m_PendingDrawState.m_pTransforms = &batchChunkTransforms[chunkStart];
+	m_PendingDrawState.m_SourceVertexCount = vertexCount;
+	m_PendingDrawState.m_SourceIndexCount = indexCount;
+	m_PendingDrawState.m_ChunkSize = chunkSize;
+	m_PendingDrawState.m_VertexStride = vertexStride;
+	m_PendingDrawState.m_VertexPositionOffset = vertexPosOffset;
+	m_PendingDrawState.m_HasVertexPos = hasVertexPos;
 
 	m_HasPendingBatch = true;
 #else // PS3_SPU_ENABLED
