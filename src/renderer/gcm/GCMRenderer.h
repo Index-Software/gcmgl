@@ -89,6 +89,7 @@ public:
 	virtual void SetMSAASampleCount(uint32 sampleCount) GCMGL_OVERRIDE;
 	virtual uint32 GetMSAASampleCount() const GCMGL_OVERRIDE;
 	virtual uint32 GetMaxMSAASampleCount() const GCMGL_OVERRIDE;
+	virtual void SetAlphaToCoverageEnabled(bool isEnabled) GCMGL_OVERRIDE;
 	virtual RendererMemoryStats_t GetMemoryStats() const GCMGL_OVERRIDE;
 
 	// Buffers
@@ -471,6 +472,7 @@ private:
 	bool m_HasIntermediateFailed;
 	bool m_IsMultisampleDepthTiled;
 	bool m_IsMultisampleEnabled;
+	bool m_IsAlphaToCoverageEnabled;
 	uint64 m_BufferBytes;
 	uint64 m_TextureBytes;
 	uint64 m_RenderTargetBytes;

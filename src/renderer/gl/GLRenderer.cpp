@@ -139,6 +139,7 @@ CGLRenderer::CGLRenderer() :
 	m_hMultisampleDepthBuffer(0),
 	m_MSAASampleCount(1),
 	m_MaxMSAASampleCount(1),
+	m_IsAlphaToCoverageEnabled(false),
 	m_IsIntermediateActive(false),
 	m_BufferBytes(0),
 	m_TextureBytes(0),
@@ -1169,6 +1170,25 @@ uint32 CGLRenderer::GetMaxMSAASampleCount() const
 {
 	return m_MaxMSAASampleCount;
 }
+
+void CGLRenderer::SetAlphaToCoverageEnabled(bool isEnabled)
+{
+	if (isEnabled == m_IsAlphaToCoverageEnabled)
+	{
+		return;
+	}
+
+	m_IsAlphaToCoverageEnabled = isEnabled;
+	if (isEnabled)
+	{
+		glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	}
+	else
+	{
+		glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	}
+}
+
 
 RendererMemoryStats_t CGLRenderer::GetMemoryStats() const
 {

@@ -610,6 +610,7 @@ public:
 	virtual void SetMSAASampleCount(uint32 sampleCount) = 0;
 	virtual uint32 GetMSAASampleCount() const = 0;
 	virtual uint32 GetMaxMSAASampleCount() const = 0;
+	virtual void SetAlphaToCoverageEnabled(bool isEnabled) = 0;
 
 	virtual BufferHandle CreateVertexBuffer(
 		const void* pData,

@@ -266,6 +266,7 @@ CGCMRenderer::CGCMRenderer() :
 	m_HasIntermediateFailed(false),
 	m_IsMultisampleDepthTiled(false),
 	m_IsMultisampleEnabled(false),
+	m_IsAlphaToCoverageEnabled(false),
 	m_BufferBytes(0),
 	m_TextureBytes(0),
 	m_RenderTargetBytes(0),
@@ -3827,10 +3828,27 @@ void CGCMRenderer::SetMultisampleEnabled(bool isEnabled)
 	rsxSetAntialiasingControl(
 		context,
 		isEnabled ? GCM_TRUE : GCM_FALSE,
-		GCM_FALSE,
+		m_IsAlphaToCoverageEnabled ? GCM_TRUE : GCM_FALSE,
 		GCM_FALSE,
 		0xFFFF);
 }
+
+void CGCMRenderer::SetAlphaToCoverageEnabled(bool isEnabled)
+{
+	if (isEnabled == m_IsAlphaToCoverageEnabled)
+	{
+		return;
+	}
+
+	m_IsAlphaToCoverageEnabled = isEnabled;
+	rsxSetAntialiasingControl(
+		context,
+		m_IsMultisampleEnabled ? GCM_TRUE : GCM_FALSE,
+		m_IsAlphaToCoverageEnabled ? GCM_TRUE : GCM_FALSE,
+		GCM_FALSE,
+		0xFFFF);
+}
+
 
 void CGCMRenderer::BindColorTarget(uint8 slot)
 {
