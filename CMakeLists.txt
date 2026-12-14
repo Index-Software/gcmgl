@@ -16,7 +16,7 @@ endif()
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/../obj/linux-x86_64)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/../obj/linux-x86_64)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/../bin/linux-x86_64)
-set(CMAKE_CXX_STANDARD 98)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(GCMGL_STATS)
@@ -30,12 +30,14 @@ set(ENGINE_SRCS
 	thirdparty/mathsfury/Maths.cpp
 	thirdparty/mathsfury/Vector2.cpp
 	thirdparty/mathsfury/Vector3.cpp
+	thirdparty/mathsfury/Vector3d.cpp
 	thirdparty/mathsfury/Vector4.cpp
 	thirdparty/mathsfury/Matrix4.cpp
 	thirdparty/mathsfury/Quaternion.cpp
 	src/utils/Utils.cpp
 	src/utils/Color.cpp
 	src/utils/Time.cpp
+	src/utils/Dbg.cpp
 )
 
 if(EXAMPLE STREQUAL "Triangle")
@@ -99,7 +101,6 @@ if(BUILD_PS3)
 		thirdparty/rsxutil/rsxutil.cpp
 		thirdparty/OffsetAllocator/offsetAllocator.cpp
 		src/utils/RSXHeap.cpp
-		src/renderer/PostProcessingRenderer.cpp
 		src/renderer/gcm/GCMPostProcessingRenderer.cpp
 		src/renderer/gcm/GCMRenderer.cpp
 		src/renderer/gcm/GCMBatchRenderer.cpp
@@ -108,12 +109,6 @@ if(BUILD_PS3)
 	)
 
 	add_library(engine STATIC ${ENGINE_SRCS})
-
-	set_source_files_properties(
-		thirdparty/OffsetAllocator/offsetAllocator.cpp
-		src/utils/RSXHeap.cpp
-		PROPERTIES COMPILE_FLAGS "-std=c++11"
-	)
 
 	target_include_directories(engine PUBLIC
 		${CMAKE_SOURCE_DIR}/include

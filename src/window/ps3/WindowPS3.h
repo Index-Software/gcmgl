@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include "../Window.h"
+#include "window/Window.h"
 #include <sysutil/sysutil.h>
 
 class CWindowPS3 : public IWindow

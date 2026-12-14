@@ -6,7 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "WindowManager.h"
+#include "window/WindowManager.h"
 #include "dbg.h"
 
 CWindowManager::CWindowManager() :

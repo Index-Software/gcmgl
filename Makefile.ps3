@@ -31,7 +31,7 @@ else
 endif
 
 CFLAGS = $(OPT_FLAGS) -Wall -Wno-unused-but-set-variable -mcpu=cell -maltivec $(MACHDEP) $(INCLUDE) -DPLATFORM_PS3
-CXXFLAGS = $(CFLAGS) -std=c++98
+CXXFLAGS = $(CFLAGS) -std=gnu++17
 
 GCMGL_STATS ?= 0
 ifeq ($(GCMGL_STATS),1)
@@ -82,11 +82,9 @@ LIBS := -lgcm_sys -lrsx -llv2 -lsysutil -lsysmodule -lio -lm -lrt -lnet $(wildca
 CFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 CFILES := $(filter-out SPUBatchTransformJob.c, $(CFILES))
 CPPFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
-CPPFILES := $(filter-out GLRenderer.cpp GLBatchRenderer.cpp WindowGLFW.cpp offsetAllocatorTests.cpp offsetAllocator.cpp RSXHeap.cpp, $(CPPFILES))
+CPPFILES := $(filter-out GLRenderer.cpp GLBatchRenderer.cpp WindowGLFW.cpp offsetAllocatorTests.cpp, $(CPPFILES))
 CPPFILES += $(EXAMPLE_SRC)
 
-# OffsetAllocator uses constexpr/member-init/rvalue-refs
-CXX11OFILES := $(OBJDIR)/offsetAllocator.o $(OBJDIR)/RSXHeap.o
 
 export OUTPUT := $(BUILD)/$(TARGET)
 export VPATH := $(SOURCES) $(EXAMPLE_DIR)
@@ -95,7 +93,7 @@ export LD := $(CXX)
 
 export INCLUDE := $(foreach dir,$(INCLUDES), -I$(dir)) $(LIBPSL1GHT_INC) -I$(OBJDIR)
 export LIBPATHS := $(LIBPSL1GHT_LIB)
-export OFILES := $(addprefix $(BUILDDIR)/, $(CPPFILES:.cpp=.o) $(CFILES:.c=.o)) $(CXX11OFILES) $(SPU_BATCH_TRANSFORM_JOB_OBJ)
+export OFILES := $(addprefix $(BUILDDIR)/, $(CPPFILES:.cpp=.o) $(CFILES:.c=.o)) $(SPU_BATCH_TRANSFORM_JOB_OBJ)
 
 .PHONY: all clean run pkg
 
@@ -114,13 +112,6 @@ $(BUILDDIR)/%.o: %.cpp | $(OBJDIR)
 	@echo $(notdir $<)
 	@$(CXX) -MD -MP -MF $(BUILDDIR)/$*.d $(CXXFLAGS) -c $< -o $@
 
-$(BUILDDIR)/offsetAllocator.o: offsetAllocator.cpp | $(OBJDIR)
-	@echo $(notdir $<)
-	@$(CXX) -MD -MP -MF $(BUILDDIR)/offsetAllocator.d $(filter-out -std=c++98,$(CXXFLAGS)) -std=c++11 -c $< -o $@
-
-$(BUILDDIR)/RSXHeap.o: RSXHeap.cpp | $(OBJDIR)
-	@echo $(notdir $<)
-	@$(CXX) -MD -MP -MF $(BUILDDIR)/RSXHeap.d $(filter-out -std=c++98,$(CXXFLAGS)) -std=c++11 -c $< -o $@
 
 $(BUILDDIR)/%.o: %.c | $(OBJDIR)
 	@echo $(notdir $<)

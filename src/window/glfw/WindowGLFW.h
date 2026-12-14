@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include "../Window.h"
+#include "window/Window.h"
 #include <GLFW/glfw3.h>
 
 class CWindowGLFW : public IWindow

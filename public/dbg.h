@@ -15,13 +15,29 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define Msg(...) printf(__VA_ARGS__)
+struct LogLevel_t
+{
+	enum Enum
+	{
+		Message,
+		Warning,
+		Error
+	};
+};
 
-#define Warning(...) \
-	do { printf("[WARNING] "); printf(__VA_ARGS__); } while (0)
+typedef void (*LogSinkFunction_t)(LogLevel_t::Enum level, const char* pText);
 
-#define Error(...) \
-	do { printf("[ERROR] "); printf(__VA_ARGS__); } while (0)
+void SetLogSink(LogSinkFunction_t pSink);
+
+#if defined(__GNUC__) || defined(__clang__)
+void Msg(const char* pFormat, ...) __attribute__((format(printf, 1, 2)));
+void Warning(const char* pFormat, ...) __attribute__((format(printf, 1, 2)));
+void Error(const char* pFormat, ...) __attribute__((format(printf, 1, 2)));
+#else // defined(__GNUC__) || defined(__clang__)
+void Msg(const char* pFormat, ...);
+void Warning(const char* pFormat, ...);
+void Error(const char* pFormat, ...);
+#endif // defined(__GNUC__) || defined(__clang__)
 
 // Assert
 #ifndef NDEBUG
@@ -29,7 +45,7 @@
 	#define Assert(x) \
 		do { \
 			if (!(x)) { \
-				printf("[ASSERT] %s, line %d: %s\n", \
+				Error("[Assert] %s, line %d: %s\n", \
 					__FILE__, __LINE__, #x); \
 				fflush(stdout); \
 			} \
@@ -38,7 +54,7 @@
 	#define AssertMsg(x, msg) \
 		do { \
 			if (!(x)) { \
-				printf("[ASSERT] %s, line %d: %s - %s\n", \
+				Error("[Assert] %s, line %d: %s - %s\n", \
 					__FILE__, __LINE__, #x, msg); \
 				fflush(stdout); \
 			} \
@@ -47,7 +63,7 @@
 	#define AssertFatal(x) \
 		do { \
 			if (!(x)) { \
-				printf("[FATAL ASSERT] %s, line %d: %s\n", \
+				Error("[AssertFatal] %s, line %d: %s\n", \
 					__FILE__, __LINE__, #x); \
 				fflush(stdout); \
 				abort(); \
@@ -61,8 +77,7 @@
 #endif // NDEBUG
 
 #ifndef NDEBUG
-	#define DebugMsg(...) \
-		do { printf("[DEBUG] "); printf(__VA_ARGS__); } while (0)
+	#define DebugMsg(...) Msg(__VA_ARGS__)
 #else // !NDEBUG
 	#define DebugMsg(...) do { } while (0)
 #endif // NDEBUG
