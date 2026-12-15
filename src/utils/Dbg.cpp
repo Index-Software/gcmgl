@@ -12,7 +12,7 @@
 
 static const int32 s_MaxMessageLength = 1024;
 
-static LogSinkFunction_t s_pLogSink = GCMGL_NULL;
+static LogCallback_t s_pLogCallback = GCMGL_NULL;
 
 static void Print(
 	LogLevel_t::Enum level,
@@ -29,9 +29,9 @@ static void Print(
 		pFormat,
 		args);
 
-	if (s_pLogSink)
+	if (s_pLogCallback)
 	{
-		s_pLogSink(level, message);
+		s_pLogCallback(level, message);
 	}
 	else
 	{
@@ -39,9 +39,9 @@ static void Print(
 	}
 }
 
-void SetLogSink(LogSinkFunction_t pSink)
+void SetLogCallback(LogCallback_t pCallback)
 {
-	s_pLogSink = pSink;
+	s_pLogCallback = pCallback;
 }
 
 void Msg(const char* pFormat, ...)

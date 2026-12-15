@@ -25,9 +25,9 @@ struct LogLevel_t
 	};
 };
 
-typedef void (*LogSinkFunction_t)(LogLevel_t::Enum level, const char* pText);
+typedef void (*LogCallback_t)(LogLevel_t::Enum level, const char* pText);
 
-void SetLogSink(LogSinkFunction_t pSink);
+void SetLogCallback(LogCallback_t pCallback);
 
 #if defined(__GNUC__) || defined(__clang__)
 void Msg(const char* pFormat, ...) __attribute__((format(printf, 1, 2)));
