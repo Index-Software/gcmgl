@@ -39,6 +39,18 @@ void Warning(const char* pFormat, ...);
 void Error(const char* pFormat, ...);
 #endif // defined(__GNUC__) || defined(__clang__)
 
+#define WARNING_ONCE_JOIN(a, b) a##b
+#define WARNING_ONCE_JOIN2(a, b) WARNING_ONCE_JOIN(a, b)
+#define WarningOnce(...) \
+	do { \
+		static bool WARNING_ONCE_JOIN2(s_warned, __LINE__) = false; \
+		if (!WARNING_ONCE_JOIN2(s_warned, __LINE__)) \
+		{ \
+			WARNING_ONCE_JOIN2(s_warned, __LINE__) = true; \
+			Warning(__VA_ARGS__); \
+		} \
+	} while (0)
+
 // Assert
 #ifndef NDEBUG
 
@@ -81,9 +93,5 @@ void Error(const char* pFormat, ...);
 #else // !NDEBUG
 	#define DebugMsg(...) do { } while (0)
 #endif // NDEBUG
-
-// Pointer validation
-#define IsValidPtr(p) ((p) != GCMGL_NULL)
-#define ValidatePtr(p) AssertMsg(IsValidPtr(p), "Invalid pointer: " #p)
 
 #endif // GCMGL_DBG_H
