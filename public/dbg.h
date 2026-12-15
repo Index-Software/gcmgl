@@ -6,8 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 
-#ifndef DBG_H
-#define DBG_H
+#ifndef GCMGL_DBG_H
+#define GCMGL_DBG_H
 
 #pragma once
 
@@ -86,4 +86,4 @@ void Error(const char* pFormat, ...);
 #define IsValidPtr(p) ((p) != GCMGL_NULL)
 #define ValidatePtr(p) AssertMsg(IsValidPtr(p), "Invalid pointer: " #p)
 
-#endif // DBG_H
+#endif // GCMGL_DBG_H
