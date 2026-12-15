@@ -15,13 +15,13 @@
 #ifdef PLATFORM_PS3
 	#undef PLATFORM_PS3
 	#define PLATFORM_PS3 1
-#elif defined( PLATFORM_WINDOWS ) || defined( _WIN32 ) || defined( _WIN64 )
+#elif defined(PLATFORM_WINDOWS) || defined(_WIN32) || defined(_WIN64)
 	#undef PLATFORM_WINDOWS
 	#define PLATFORM_WINDOWS 1
-#elif defined( PLATFORM_LINUX ) || defined( __linux__ )
+#elif defined(PLATFORM_LINUX) || defined(__linux__)
 	#undef PLATFORM_LINUX
 	#define PLATFORM_LINUX 1
-#elif defined( PLATFORM_MACOS ) || defined( __APPLE__ )
+#elif defined(PLATFORM_MACOS) || defined(__APPLE__)
 	#undef PLATFORM_MACOS
 	#define PLATFORM_MACOS 1
 #else // no platform defined
@@ -70,7 +70,7 @@ typedef float float32;
 typedef double float64;
 
 // Pointer-sized integer types
-#if defined( _WIN64 ) || defined( __LP64__ )
+#if defined(_WIN64) || defined(__LP64__)
 	typedef int64 intp;
 	typedef uint64 uintp;
 #else // !_WIN64 && !__LP64__
@@ -85,7 +85,7 @@ typedef double float64;
 	#define ALIGN16 __declspec(align(16))
 	#define ALIGN32 __declspec(align(32))
 	#define ALIGN128 __declspec(align(128))
-#elif defined( __GNUC__ ) || defined( __clang__ )
+#elif defined(__GNUC__) || defined(__clang__)
 	#define ALIGN4 __attribute__((aligned(4)))
 	#define ALIGN8 __attribute__((aligned(8)))
 	#define ALIGN16 __attribute__((aligned(16)))
@@ -105,7 +105,7 @@ typedef double float64;
 	#define NOINLINE __declspec(noinline)
 	#define NORETURN __declspec(noreturn)
 	#define RESTRICT __restrict
-#elif defined( __GNUC__ ) || defined( __clang__ )
+#elif defined(__GNUC__) || defined(__clang__)
 	#define INLINE inline
 	#define NOINLINE __attribute__((noinline))
 	#define NORETURN __attribute__((noreturn))
@@ -118,7 +118,7 @@ typedef double float64;
 #endif // !_MSC_VER && !__GNUC__ && !__clang__
 
 // Likely/Unlikely branch hints
-#if defined( __GNUC__ ) || defined( __clang__ )
+#if defined(__GNUC__) || defined(__clang__)
 	#define LIKELY(x) __builtin_expect(!!(x), 1)
 	#define UNLIKELY(x) __builtin_expect(!!(x), 0)
 #else // !__GNUC__ && !__clang__

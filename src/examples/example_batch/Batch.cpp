@@ -231,7 +231,7 @@ int32 RunBatchExample(
 			0,
 			&vertexLayout);
 		pRenderer->SetIndexBuffer(hIndexBuffer);
-		
+
 		// Animate cube positions and rotations based on time
 		const CQuaternion rotation = CQuaternion::FromEuler(
 			0.0f,

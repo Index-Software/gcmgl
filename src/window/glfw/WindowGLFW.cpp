@@ -30,7 +30,7 @@ bool CWindowGLFW::Init(const WindowConfig_t& windowConfig)
 	if (!glfwInit())
 	{
 		Error("[CWindowGLFW] Failed to initialize GLFW\n");
-		
+
 		return false;
 	}
 

@@ -32,7 +32,7 @@ public:
 			CVector3(0.0f, 0.0f, 0.0f),
 			CVector3(0.0f, 1.0f, 0.0f));
 	}
-	
+
 	CMatrix4 GetProjectionMatrix(float32 aspect) const
 	{
 		return CMaths::Perspective(45.0f, aspect, 0.1f, 20000.0f);

@@ -924,7 +924,7 @@ void CGLRenderer::SetRenderTarget(
 		const RenderTargetResource_t& renderTargetResource =
 			m_RenderTargetResources.Element(index);
 		glBindFramebuffer(GL_FRAMEBUFFER, renderTargetResource.m_hFramebuffer);
-		
+
 		if (renderTargetResource.m_IsCubemap)
 		{
 			if (renderTargetResource.m_hColorTexture != 0)

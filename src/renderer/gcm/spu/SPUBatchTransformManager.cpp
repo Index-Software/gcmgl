@@ -323,7 +323,7 @@ SPUResult_t::Enum CSPUBatchTransformManager::BeginBatch(
 
 		return SPUResult_t::Error;
 	}
-	
+
 	if ((reinterpret_cast<uintptr_t>(pSrcVertices) % 16) != 0)
 	{
 		AssertMsg(
@@ -359,7 +359,7 @@ SPUResult_t::Enum CSPUBatchTransformManager::BeginBatch(
 		}
 
 		uint64 offset = uint64(batchIndex) * vertexCount * vertexStride;
-		
+
 		SPUBatchTransformJob_t& spuBatchTransformJob = *m_pBatchJobs[i];
 		spuBatchTransformJob.m_SrcVerticesEffAddr = CSPUUtils::PtrToEA(
 			pSrcVertices);

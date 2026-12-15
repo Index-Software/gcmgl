@@ -227,7 +227,7 @@ int32 RunTexturedLitExample(
 	uint32 indexData[] = {
 		0, 2, 1,
 		0, 3, 2,
-		
+
 		4, 6, 5,
 		4, 7, 6,
 
@@ -270,7 +270,7 @@ int32 RunTexturedLitExample(
 	else
 	{
 		Error("[TexturedLit] Failed to load texture.png\n");
-		
+
 		return 1;
 	}
 
@@ -280,7 +280,7 @@ int32 RunTexturedLitExample(
 	if (hShaderProgram == 0)
 	{
 		Error("[TexturedLit] Failed to create shader program 'ExampleTexturedLit'\n");
-		
+
 		return 1;
 	}
 
@@ -426,7 +426,7 @@ int32 RunTexturedLitExample(
 				rotationX,
 				CVector3(1.0f, 0.0f, 0.0f));
 		CMatrix4 mvp = projectionMatrix * viewMatrix * model;
-		
+
 		// Update constant buffers
 		pRenderer->UpdateBuffer(hMVPConstantBuffer, &mvp, sizeof(CMatrix4));
 		pRenderer->UpdateBuffer(

@@ -33,7 +33,7 @@ public:
 		if (!m_pElements)
 		{
 			Error(
-				"CUtlMap: Failed to allocate memory for %d elements\n",
+				"[CUtlMap] Failed to allocate memory for %d elements\n",
 				MAX_ELEMENTS);
 		}
 	}
@@ -52,7 +52,7 @@ public:
 		else
 		{
 			Error(
-				"CUtlMap: Failed to allocate memory for %d elements during copy\n",
+				"[CUtlMap] Failed to allocate memory for %d elements during copy\n",
 				MAX_ELEMENTS);
 
 			m_Count = 0;
@@ -96,7 +96,7 @@ public:
 	{
 		if (UNLIKELY(!m_pElements))
 		{
-			Error("CUtlMap: Accessing NULL elements!\n");
+			Error("[CUtlMap] Accessing NULL elements!\n");
 
 			static V s_Dummy;
 			return s_Dummy;
@@ -111,7 +111,7 @@ public:
 		if (UNLIKELY(m_Count >= MAX_ELEMENTS))
 		{
 			Error(
-				"CUtlMap: Exceeded maximum capacity (%d)\n",
+				"[CUtlMap] Exceeded maximum capacity (%d)\n",
 				MAX_ELEMENTS);
 
 			static V s_Dummy;
@@ -119,7 +119,7 @@ public:
 		}
 
 		int32 insertPos = FindInsertionPos(key);
-		
+
 		// Shift elements forward
 		for (int32 i = m_Count; i > insertPos; --i)
 		{
@@ -137,7 +137,7 @@ public:
 	{
 		if (UNLIKELY(!m_pElements))
 		{
-			Error("CUtlMap: Inserting into NULL map!\n");
+			Error("[CUtlMap] Inserting into NULL map!\n");
 
 			return -1;
 		}
@@ -186,13 +186,13 @@ public:
 		while (low <= high)
 		{
 			int32 mid = low + (high - low) / 2;
-			
+
 			// Needs operator== and operator< on type K
 			if (m_pElements[mid].m_Key == key)
 			{
 				return mid;
 			}
-			
+
 			// Store in ascending order
 			if (m_pElements[mid].m_Key < key)
 			{
@@ -282,7 +282,7 @@ public:
 	{
 		return m_Count >= MAX_ELEMENTS;
 	}
-	
+
 	const K& Key(int32 index) const
 	{
 		AssertMsg(

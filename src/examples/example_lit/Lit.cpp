@@ -137,7 +137,7 @@ int32 RunLitExample(
 			vertexPos++;
 		}
 	}
-	
+
 	int32 indexPos = 0;
 
 	for (int32 ring = 0; ring < rings; ring++)
@@ -146,11 +146,11 @@ int32 RunLitExample(
 		{
 			int32 current = ring * (segments + 1) + seg;
 			int32 next = current + segments + 1;
-			
+
 			pSphereIndices[indexPos++] = uint32(current);
 			pSphereIndices[indexPos++] = uint32(next);
 			pSphereIndices[indexPos++] = uint32(current + 1);
-			
+
 			pSphereIndices[indexPos++] = uint32(current + 1);
 			pSphereIndices[indexPos++] = uint32(next);
 			pSphereIndices[indexPos++] = uint32(next + 1);

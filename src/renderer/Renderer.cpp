@@ -158,9 +158,9 @@ void CRenderer::SetVertexBuffer(
 	uint32 offset,
 	const CVertexLayout* pLayout)
 {
-	if (m_PipelineState.m_hVertexBuffer != hBuffer || 
-		m_PipelineState.m_pVertexLayout != pLayout || 
-		m_PipelineState.m_VertexStride != vertexStride || 
+	if (m_PipelineState.m_hVertexBuffer != hBuffer ||
+		m_PipelineState.m_pVertexLayout != pLayout ||
+		m_PipelineState.m_VertexStride != vertexStride ||
 		m_PipelineState.m_VertexOffset != offset)
 	{
 		m_StateDirtyFlags = m_StateDirtyFlags | StateDirtyFlags_t::VertexBuffer;

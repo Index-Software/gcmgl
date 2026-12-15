@@ -1,4 +1,3 @@
-
 //===----------------------------------------------------------------------===//
 //
 // Part of the gcmgl, under the MIT License.
@@ -15,7 +14,6 @@
 #include "mathsfury/Maths.h"
 #include "../Camera.h"
 #include <math.h>
-#include <stdio.h>
 #include <string.h>
 
 #ifdef PLATFORM_PS3
@@ -388,7 +386,7 @@ int32 RunInstancedExample(
 			const RendererStats_t& stats = pRenderer->GetStats();
 			const RendererMemoryStats_t memoryStats =
 				pRenderer->GetMemoryStats();
-			printf(
+			Msg(
 				"[Instanced] draws=%llu triangles=%llu "
 				"instances=%d replicatedIndexBytes=%llu bufferBytes=%llu\n",
 				static_cast<unsigned long long>(stats.m_DrawCalls),
@@ -398,7 +396,6 @@ int32 RunInstancedExample(
 					memoryStats.m_ReplicatedIndexBytes),
 				static_cast<unsigned long long>(
 					memoryStats.m_BufferBytes));
-			fflush(stdout);
 		}
 	}
 

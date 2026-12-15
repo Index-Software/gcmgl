@@ -33,7 +33,7 @@ bool CWindowPS3::Init(const WindowConfig_t& windowConfig)
 	if (ioPadInit(7) != 0)
 	{
 		Error("[CWindowPS3] Failed to initialize pad system\n");
-		
+
 		return false;
 	}
 

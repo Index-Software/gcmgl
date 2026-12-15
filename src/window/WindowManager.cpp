@@ -31,7 +31,7 @@ bool CWindowManager::Start(
 	if (m_pWindow == GCMGL_NULL)
 	{
 		Error("[CWindowManager] Failed to create window instance\n");
-		
+
 		return false;
 	}
 

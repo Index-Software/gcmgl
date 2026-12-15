@@ -894,7 +894,7 @@ RenderTargetHandle CGCMRenderer::CreateRenderTarget(
 	}
 
 	memset(&renderTargetResource.m_Surface, 0, sizeof(gcmSurface));
-	
+
 	if (hColorTexture != 0)
 	{
 		if (colorFormat == TextureFormat_t::RGBA8)
@@ -1089,7 +1089,7 @@ RenderTargetHandle CGCMRenderer::CreateRenderTargetCube(
 	}
 
 	memset(&renderTargetResource.m_Surface, 0, sizeof(gcmSurface));
-	
+
 	if (hColorTexture != 0)
 	{
 		if (colorFormat == TextureFormat_t::RGBA8)
@@ -1247,12 +1247,12 @@ void CGCMRenderer::SetRenderTarget(
 	{
 		RenderTargetResource_t renderTargetResource = m_RenderTargetResources.Element(
 			index);
-			
+
 		if (renderTargetResource.m_IsCubemap)
 		{
 			uint32 size = renderTargetResource.m_Width;
 			uint32 faceOffset = size * size * 4 * faceIndex;
-			
+
 			if (renderTargetResource.m_hColorTexture != 0)
 			{
 				const TextureResource_t& colorRes = m_TextureResources.Element(
@@ -1260,7 +1260,7 @@ void CGCMRenderer::SetRenderTarget(
 				renderTargetResource.m_Surface.colorOffset[0] =
 					colorRes.m_Offset + faceOffset;
 			}
-			
+
 			if (renderTargetResource.m_hDepthTexture != 0)
 			{
 				const TextureResource_t& depthRes = m_TextureResources.Element(
@@ -2788,13 +2788,13 @@ void CGCMRenderer::ApplyVertexConstants(ShaderProgramHandle hProgram)
 
 			if (!pConst)
 			{
-				/*if (constCacheIndex == constCache.InvalidIndex())
-				{
-					Warning(
-						"[CGCMRenderer] Const: %s not found in prog: %u\n",
-						uniformName.Get(),
-						hProgram);
-				}*/
+				//if (constCacheIndex == constCache.InvalidIndex())
+				//{
+					//Warning(
+						//"[CGCMRenderer] Const: %s not found in prog: %u\n",
+						//uniformName.Get(),
+						//hProgram);
+				//}
 
 				continue;
 			}

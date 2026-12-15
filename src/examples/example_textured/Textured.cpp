@@ -182,23 +182,23 @@ int32 RunTexturedExample(
 	uint32 indices[] = {
 		0, 2, 1,
 		0, 3, 2,
-		
+
 		4, 6, 5,
 		4, 7, 6,
- 
+
 		8, 10, 9,
 		8, 11, 10,
- 
+
 		12, 14, 13,
 		12, 15, 14,
- 
+
 		16, 18, 17,
 		16, 19, 18,
- 
+
 		20, 22, 21,
 		20, 23, 22
 	};
- 
+
 	// Load texture from file
 	int32 texWidth;
 	int32 texHeight;
@@ -213,7 +213,7 @@ int32 RunTexturedExample(
 	uint32* pTextureData = GCMGL_NULL;
 	int32 finalWidth = 512;
 	int32 finalHeight = 512;
- 
+
 	if (pRawImageData)
 	{
 		pTextureData = reinterpret_cast<uint32*>(pRawImageData); // RGBA
@@ -299,7 +299,7 @@ int32 RunTexturedExample(
 
 		rotationX += CTime::GetDeltaTime() * 30.0f;
 		rotationY += CTime::GetDeltaTime() * 20.0f;
- 
+
 		pRenderer->BeginFrame();
 
 		pRenderer->Clear(ClearAll, CColor(0.1f, 0.1f, 0.1f, 1.0f), 1.0f, 0);
@@ -361,6 +361,6 @@ int32 RunTexturedExample(
 	pRenderer->DestroyBuffer(hConstantBuffer);
 	pRenderer->DestroyTexture(hTexture);
 	pRenderer->DestroyShaderProgram(hShaderProgram);
- 
+
 	return 0;
 }

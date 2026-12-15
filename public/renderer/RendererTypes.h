@@ -310,8 +310,8 @@ struct RendererMemoryStats_t
 #define GCMGL_STATS_SUB(target, value) ((target) -= (value))
 static const bool s_IsRendererStatsEnabled = true;
 #else // GCMGL_STATS
-#define GCMGL_STATS_ADD(target, value) ((void)0)
-#define GCMGL_STATS_SUB(target, value) ((void)0)
+#define GCMGL_STATS_ADD(target, value) (static_cast<void>(0))
+#define GCMGL_STATS_SUB(target, value) (static_cast<void>(0))
 static const bool s_IsRendererStatsEnabled = false;
 #endif // !GCMGL_STATS
 

@@ -16,9 +16,9 @@
 #include "renderer/Renderer.h"
 
 int32 RunInstancedExample(
-    CWindowManager& windowManager,
-    IRenderer* pRenderer,
-    IWindow* pWindow,
-    const WindowConfig_t& windowConfig);
+	CWindowManager& windowManager,
+	IRenderer* pRenderer,
+	IWindow* pWindow,
+	const WindowConfig_t& windowConfig);
 
 #endif // EXAMPLE_INSTANCED_H

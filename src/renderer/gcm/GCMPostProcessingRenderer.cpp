@@ -128,7 +128,7 @@ static void DrawTexturedQuad(
 
 	rsxDrawVertexArray(context, GCM_TYPE_QUADS, 0, 4);
 
-	(void)stats;
+	static_cast<void>(stats);
 	GCMGL_STATS_ADD(stats.m_DrawCalls, 1);
 	GCMGL_STATS_ADD(stats.m_Triangles, 2);
 }
