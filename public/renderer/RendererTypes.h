@@ -236,14 +236,14 @@ private:
 
 struct BlendState_t
 {
-	bool m_IsEnabled;
-	bool m_IsAdditive;
+	bool m_IsEnabled = false;
+	bool m_IsAdditive = false;
 };
 
 struct DepthStencilState_t
 {
-	bool m_IsDepthTest;
-	bool m_IsDepthWrite;
+	bool m_IsDepthTest = false;
+	bool m_IsDepthWrite = false;
 };
 
 struct CullMode_t
