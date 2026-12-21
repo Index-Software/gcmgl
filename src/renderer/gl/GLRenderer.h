@@ -193,6 +193,11 @@ public:
 		uint32 firstInstance,
 		uint32 instanceCount,
 		const CVertexLayout& instanceLayout) GCMGL_OVERRIDE;
+	virtual void DrawIndexedInstances(
+		const DrawIndexedInstancesCommand_t* pParams,
+		uint32 drawCount,
+		BufferHandle hInstanceBuffer,
+		const CVertexLayout& instanceLayout) GCMGL_OVERRIDE;
 
 	// Pipeline
 	uint32 GetVertexSemanticAttributeIndex(VertexSemantic_t::Enum vertexSemantic);
@@ -273,6 +278,9 @@ private:
 	void UnbindOverlappingUniforms(
 		CUtlMap<uint32, BoundUniform_t>& boundUniforms,
 		const UniformBlockLayout_t& layout);
+	uint32 BindInstanceAttributes(
+		const CVertexLayout& instanceLayout,
+		uint32 baseOffset);
 	void UnbindInstanceAttributes(uint32 instanceSlots);
 	void DestroyMultisampleTarget();
 	bool CreateMultisampleTarget(
@@ -289,10 +297,13 @@ private:
 	CUtlMap<ShaderProgramHandle, ProgramResource_t> m_ProgramResources;
 	CUtlMap<TextureHandle, TextureResource_t, 1024> m_TextureResources;
 	CUtlMap<RenderTargetHandle, RenderTargetResource_t> m_RenderTargetResources;
+	CUtlVector<DrawIndexedInstancesCommand_t> m_IndirectCommands;
 	GLFWwindow* m_pWindow;
 	bool m_IsVSync;
 	bool m_HasS3TC;
 	bool m_HasS3TCSRGB;
+	bool m_IsIndirectDrawSupported;
+	uint32 m_hIndirectBuffer;
 	uint32 m_MaxFrameLatency;
 	uint32 m_TargetHeight;
 	uint32 m_BoundAttributeSlots;

@@ -3514,6 +3514,29 @@ void CGCMRenderer::DrawIndexedInstanced(
 	rsxFlushBuffer(context);
 }
 
+void CGCMRenderer::DrawIndexedInstances(
+	const DrawIndexedInstancesCommand_t* pParams,
+	uint32 drawCount,
+	BufferHandle hInstanceBuffer,
+	const CVertexLayout& instanceLayout)
+{
+	for (uint32 i = 0; i < drawCount; i++)
+	{
+		const DrawIndexedInstancesCommand_t& params = pParams[i];
+		if (params.m_IndexCount == 0 || params.m_InstanceCount == 0 ||
+			params.m_VertexCount == 0) continue;
+
+		DrawIndexedInstanced(
+			params.m_IndexCount,
+			params.m_StartIndex,
+			params.m_BaseVertex,
+			params.m_VertexCount,
+			hInstanceBuffer,
+			params.m_FirstInstance,
+			params.m_InstanceCount,
+			instanceLayout);
+	}
+}
 
 uint32 CGCMRenderer::GetVertexSemanticAttributeIndex(
 	VertexSemantic_t::Enum vertexSemantic)

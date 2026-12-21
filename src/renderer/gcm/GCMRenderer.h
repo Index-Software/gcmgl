@@ -204,6 +204,11 @@ public:
 		uint32 firstInstance,
 		uint32 instanceCount,
 		const CVertexLayout& instanceLayout) GCMGL_OVERRIDE;
+	virtual void DrawIndexedInstances(
+		const DrawIndexedInstancesCommand_t* pParams,
+		uint32 drawCount,
+		BufferHandle hInstanceBuffer,
+		const CVertexLayout& instanceLayout) GCMGL_OVERRIDE;
 
 	// Pipeline
 	uint32 GetVertexSemanticAttributeIndex(

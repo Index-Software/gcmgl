@@ -246,6 +246,11 @@ public:
 		uint32 firstInstance,
 		uint32 instanceCount,
 		const CVertexLayout& instanceLayout) = 0;
+	virtual void DrawIndexedInstances(
+		const DrawIndexedInstancesCommand_t* pParams,
+		uint32 drawCount,
+		BufferHandle hInstanceBuffer,
+		const CVertexLayout& instanceLayout) = 0;
 
 	// Pipeline state
 	virtual void SetPipelineState(const PipelineState_t& state) = 0;

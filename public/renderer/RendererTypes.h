@@ -271,6 +271,16 @@ struct PipelineState_t
 	bool operator==(const PipelineState_t& other) const;
 };
 
+struct DrawIndexedInstancesCommand_t
+{
+	uint32 m_IndexCount = 0;
+	uint32 m_InstanceCount = 0;
+	uint32 m_StartIndex = 0;
+	int32 m_BaseVertex = 0;
+	uint32 m_FirstInstance = 0;
+	uint32 m_VertexCount = 0;
+};
+
 struct RendererStats_t
 {
 	uint64 m_DrawCalls;
