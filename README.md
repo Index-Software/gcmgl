@@ -298,7 +298,7 @@ gcmgl is a C++ graphics library targeting PlayStation 3 (GCM) and Linux (x86_64,
 - `void DrawBatched(uint32 vertexCount, const CBatch& batch, const CMatrix4& viewProjection, uint32 startVertex = 0)`
 - `void DrawIndexedBatched(uint32 indexCount, uint32 vertexCount, const CBatch& batch, const CMatrix4& viewProjection, uint32 startIndex = 0, int32 baseVertex = 0, bool isPerInstanceCull = true)`
 - `void DrawIndexedInstanced(uint32 indexCount, uint32 startIndex, int32 baseVertex, uint32 vertexCount, BufferHandle hInstanceBuffer, uint32 firstInstance, uint32 instanceCount, const CVertexLayout& instanceLayout)`
-- On GCM, instanced draws replicate the index buffer per instance within a byte budget; vertexCount must be at most 65535.
+- `void DrawIndexedInstances(const DrawIndexedInstancesCommand_t* pParams, uint32 drawCount, BufferHandle hInstanceBuffer, const CVertexLayout& instanceLayout)`
 - `void SetPipelineState(const PipelineState_t& state)`
 - `void FlushPipelineState()`
 
