@@ -110,6 +110,12 @@ public:
 		const void* pData,
 		uint64 size,
 		uint64 offset = 0) GCMGL_OVERRIDE;
+	virtual bool CopyBuffer(
+		BufferHandle hSource,
+		BufferHandle hDestination,
+		uint64 sourceOffset,
+		uint64 destinationOffset,
+		uint64 size) GCMGL_OVERRIDE;
 	virtual void DestroyBuffer(BufferHandle hBuffer) GCMGL_OVERRIDE;
 	virtual void* MapBuffer(BufferHandle hBuffer) GCMGL_OVERRIDE;
 	virtual void UnmapBuffer(BufferHandle hBuffer) GCMGL_OVERRIDE;

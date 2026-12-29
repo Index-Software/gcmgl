@@ -115,6 +115,12 @@ public:
 		const void* pData,
 		uint64 size,
 		uint64 offset = 0) = 0;
+	virtual bool CopyBuffer(
+		BufferHandle hSource,
+		BufferHandle hDestination,
+		uint64 sourceOffset,
+		uint64 destinationOffset,
+		uint64 size) = 0;
 	virtual void DestroyBuffer(BufferHandle hBuffer) = 0;
 	virtual void* MapBuffer(BufferHandle hBuffer) = 0;
 	virtual void UnmapBuffer(BufferHandle hBuffer) = 0;

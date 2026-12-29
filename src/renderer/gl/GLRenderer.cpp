@@ -1460,6 +1460,60 @@ void CGLRenderer::DestroyBuffer(BufferHandle hBuffer)
 	m_BufferResources.RemoveHandle(hBuffer);
 }
 
+bool CGLRenderer::CopyBuffer(
+	BufferHandle hSource,
+	BufferHandle hDestination,
+	uint64 sourceOffset,
+	uint64 destinationOffset,
+	uint64 size)
+{
+	const int32 sourceIndex = (m_BufferResources.IsHandleValid(hSource) ? m_BufferResources.GetIndexFromHandle(hSource) : m_BufferResources.InvalidIndex());
+	const int32 destinationIndex = (m_BufferResources.IsHandleValid(hDestination) ? m_BufferResources.GetIndexFromHandle(hDestination) : m_BufferResources.InvalidIndex());
+	if (hSource == hDestination ||
+		sourceIndex == m_BufferResources.InvalidIndex() ||
+		destinationIndex == m_BufferResources.InvalidIndex())
+	{
+		Warning("[CGLRenderer] Invalid copy buffers: %d, %d\n", hSource, hDestination);
+
+		return false;
+	}
+
+	const BufferResource_t& source = m_BufferResources.Element(sourceIndex);
+	BufferResource_t& destination = m_BufferResources.Element(destinationIndex);
+	if (!source.m_hID || !destination.m_hID || !source.m_pPtr ||
+		!destination.m_pPtr || size == 0 ||
+		sourceOffset > source.m_Size || size > source.m_Size - sourceOffset ||
+		destinationOffset > destination.m_Size ||
+		size > destination.m_Size - destinationOffset)
+	{
+		Warning("[CGLRenderer] Invalid copy range\n");
+
+		return false;
+	}
+
+	memcpy(
+		reinterpret_cast<uint8*>(destination.m_pPtr) + destinationOffset,
+		reinterpret_cast<const uint8*>(source.m_pPtr) + sourceOffset,
+		static_cast<size_t>(size));
+
+	GLint prevReadBuffer;
+	GLint prevWriteBuffer;
+	glGetIntegerv(GL_COPY_READ_BUFFER, &prevReadBuffer);
+	glGetIntegerv(GL_COPY_WRITE_BUFFER, &prevWriteBuffer);
+	glBindBuffer(GL_COPY_READ_BUFFER, source.m_hID);
+	glBindBuffer(GL_COPY_WRITE_BUFFER, destination.m_hID);
+	glCopyBufferSubData(
+		GL_COPY_READ_BUFFER,
+		GL_COPY_WRITE_BUFFER,
+		static_cast<GLintptr>(sourceOffset),
+		static_cast<GLintptr>(destinationOffset),
+		static_cast<GLsizeiptr>(size));
+	glBindBuffer(GL_COPY_READ_BUFFER, GLuint(prevReadBuffer));
+	glBindBuffer(GL_COPY_WRITE_BUFFER, GLuint(prevWriteBuffer));
+
+	return true;
+}
+
 void* CGLRenderer::MapBuffer(BufferHandle hBuffer)
 {
 	int32 bufferIndex = (m_BufferResources.IsHandleValid(hBuffer) ? m_BufferResources.GetIndexFromHandle(hBuffer) : m_BufferResources.InvalidIndex());

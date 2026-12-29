@@ -1634,6 +1634,46 @@ void CGCMRenderer::UpdateBuffer(
 	}
 }
 
+bool CGCMRenderer::CopyBuffer(
+	BufferHandle hSource,
+	BufferHandle hDestination,
+	uint64 sourceOffset,
+	uint64 destinationOffset,
+	uint64 size)
+{
+	const int32 sourceIndex = (m_BufferResources.IsHandleValid(hSource) ? m_BufferResources.GetIndexFromHandle(hSource) : m_BufferResources.InvalidIndex());
+	const int32 destinationIndex = (m_BufferResources.IsHandleValid(hDestination) ? m_BufferResources.GetIndexFromHandle(hDestination) : m_BufferResources.InvalidIndex());
+	if (hSource == hDestination ||
+		sourceIndex == m_BufferResources.InvalidIndex() ||
+		destinationIndex == m_BufferResources.InvalidIndex())
+	{
+		Warning("[CGCMRenderer] Invalid copy buffers: %d, %d\n", hSource, hDestination);
+
+		return false;
+	}
+
+	const BufferResource_t& source = m_BufferResources.Element(sourceIndex);
+	const BufferResource_t& destination =
+		m_BufferResources.Element(destinationIndex);
+	if (!source.m_pPtr || size == 0 ||
+		sourceOffset > source.m_Size || size > source.m_Size - sourceOffset ||
+		destinationOffset > destination.m_Size ||
+		size > destination.m_Size - destinationOffset)
+	{
+		Warning("[CGCMRenderer] Invalid copy range\n");
+
+		return false;
+	}
+
+	UpdateBuffer(
+		hDestination,
+		reinterpret_cast<const uint8*>(source.m_pPtr) + sourceOffset,
+		size,
+		destinationOffset);
+
+	return true;
+}
+
 void CGCMRenderer::DestroyBuffer(BufferHandle hBuffer)
 {
 	WaitPendingFrames();
