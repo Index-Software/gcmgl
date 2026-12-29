@@ -35,6 +35,7 @@ public:
 	virtual void SetTripleBuffering(bool isEnabled) GCMGL_OVERRIDE;
 	virtual void SetFullscreen(bool isFullscreen) GCMGL_OVERRIDE;
 	virtual bool IsFullscreen() const GCMGL_OVERRIDE;
+	virtual bool IsFocused() const GCMGL_OVERRIDE;
 	virtual void WaitEvents(float64 timeoutSeconds) GCMGL_OVERRIDE;
 	virtual void RequestClose() GCMGL_OVERRIDE;
 private:

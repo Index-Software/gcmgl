@@ -177,6 +177,12 @@ bool CWindowGLFW::IsFullscreen() const
 	return m_pWindow && glfwGetWindowMonitor(m_pWindow) != GCMGL_NULL;
 }
 
+bool CWindowGLFW::IsFocused() const
+{
+	return m_pWindow &&
+		glfwGetWindowAttrib(m_pWindow, GLFW_FOCUSED) == GLFW_TRUE;
+}
+
 void CWindowGLFW::WaitEvents(float64 timeoutSeconds)
 {
 	glfwWaitEventsTimeout(timeoutSeconds);

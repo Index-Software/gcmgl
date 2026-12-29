@@ -50,6 +50,7 @@ public:
 	virtual void SetTripleBuffering(bool isEnabled) = 0;
 	virtual void SetFullscreen(bool isFullscreen) = 0;
 	virtual bool IsFullscreen() const = 0;
+	virtual bool IsFocused() const = 0;
 	virtual void WaitEvents(float64 timeoutSeconds) = 0;
 	virtual void RequestClose() = 0;
 };

@@ -108,6 +108,11 @@ bool CWindowPS3::IsFullscreen() const
 	return true;
 }
 
+bool CWindowPS3::IsFocused() const
+{
+	return true;
+}
+
 void CWindowPS3::WaitEvents(float64 timeoutSeconds)
 {
 	sysUtilCheckCallback();
