@@ -86,6 +86,23 @@ public:
 	virtual TextureHandle GetIntermediateColorTexture() const GCMGL_OVERRIDE;
 	virtual void BlitIntermediateTarget() GCMGL_OVERRIDE;
 	virtual bool CopyIntermediateTarget() GCMGL_OVERRIDE;
+	virtual void BlitRenderTarget(
+		RenderTargetHandle hSource,
+		RenderTargetHandle hDestination) GCMGL_OVERRIDE;
+	virtual ReadbackHandle RequestTextureReadback(
+		TextureHandle hTexture) GCMGL_OVERRIDE;
+	virtual ReadbackHandle RequestBufferReadback(
+		BufferHandle hBuffer,
+		uint64 offset,
+		uint64 size) GCMGL_OVERRIDE;
+	virtual ReadbackStatus_t::Enum GetReadbackStatus(
+		ReadbackHandle hReadback) const GCMGL_OVERRIDE;
+	virtual bool GetReadbackData(
+		ReadbackHandle hReadback,
+		void* pData,
+		uint64 byteCount) GCMGL_OVERRIDE;
+	virtual void DestroyReadback(
+		ReadbackHandle hReadback) GCMGL_OVERRIDE;
 	virtual TextureHandle GetIntermediateCopyColorTexture() const
 		GCMGL_OVERRIDE;
 	virtual TextureHandle GetIntermediateCopyDepthTexture() const
@@ -272,7 +289,6 @@ protected:
 	static const uint32 s_MaxInstancesPerDraw = 1024;
 	static const uint32 s_MaxReplicatedIndexBytes = 2 * 1024 * 1024;
 	static const uint32 s_MaxTotalReplicatedIndexBytes =
-		24 * 1024 * 1024;
 
 	struct ReplicatedIndexCacheKey_t
 	{
@@ -363,7 +379,47 @@ private:
 	static const uint32 s_MaxMSAASampleCount = 2;
 	static const uint8 s_MultisampleDepthTileIndex = 1;
 
+	struct PendingReadbackFree_t
+	{
+		RSXAllocation_t m_Alloc;
+		uint32 m_LabelValue;
+	};
+
+	struct Readback_t
+	{
+		Readback_t() :
+			m_ByteCount(0),
+			m_LabelValue(0),
+			m_Width(0),
+			m_Height(0),
+			m_Pitch(0),
+			m_IsImage(false),
+			m_IsFlipY(false)
+		{
+		}
+
+		RSXAllocation_t m_Alloc;
+		uint64 m_ByteCount;
+		uint32 m_LabelValue;
+		uint32 m_Width;
+		uint32 m_Height;
+		uint32 m_Pitch;
+		bool m_IsImage;
+		bool m_IsFlipY;
+	};
+
 	void WaitFrame(uint32 frame);
+	bool IsReadbackLabelReached(uint32 targetLabel) const;
+	RSXAllocation_t AllocReadbackMemory(uint64 byteCount);
+	void TransferLinesToMain(
+		uint32 dstOffset,
+		uint32 dstPitch,
+		uint32 srcOffset,
+		uint32 srcPitch,
+		uint32 lineBytes,
+		uint32 lineCount);
+	ReadbackHandle SubmitReadback(const Readback_t& request);
+
 	struct BoundUniform_t
 	{
 		BufferHandle m_hBuffer;
@@ -492,6 +548,10 @@ private:
 	uint64 m_RenderTargetBytes;
 	uint64 m_MultisampleBytes;
 	uint32 m_ReplicatedIndexBytes;
+	CUtlHandleTable<Readback_t, ReadbackHandle> m_Readbacks;
+	CUtlVector<PendingReadbackFree_t> m_PendingReadbackFrees;
+	CRSXHeap m_ReadbackHeap;
+	uint32 m_ReadbackSequence;
 };
 
 #endif // GCM_RENDERER_H

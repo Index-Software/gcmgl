@@ -30,8 +30,11 @@
 #include "spu/SPUBatchTransformManager.h"
 #endif // PS3_SPU_ENABLED
 
+static const uint32 s_ReadbackLabelIndex = 252;
 static const uint32 s_SRGBWriteLabelIndex = 253;
 static const uint8 s_SRGBWriteTextureSlot = 6;
+static const uint32 s_ReadbackHeapSize = 4 * 1024 * 1024;
+static const uint32 s_MaxTransferLines = 2047;
 static const uint8 s_VertexDataTypeS16Norm = 1;
 static const uint8 s_VertexDataTypeF16 = 3;
 static const uint32 s_VertexAttributeCount = 16;
@@ -271,7 +274,8 @@ CGCMRenderer::CGCMRenderer() :
 	m_TextureBytes(0),
 	m_RenderTargetBytes(0),
 	m_MultisampleBytes(0),
-	m_ReplicatedIndexBytes(0)
+	m_ReplicatedIndexBytes(0),
+	m_ReadbackSequence(0)
 {
 	memset(&m_PostProcessState, 0, sizeof(m_PostProcessState));
 	memset(&m_MultisampleSurface, 0, sizeof(m_MultisampleSurface));
@@ -308,8 +312,10 @@ bool CGCMRenderer::Init(const RendererDesc_t& rendererDesc)
 		m_MaxFrameLatency = s_MaxFrameLatency;
 	}
 	m_FrameCount = 0;
+	*reinterpret_cast<vu32*>(gcmGetLabelAddress(s_ReadbackLabelIndex)) = 0;
 	*reinterpret_cast<vu32*>(gcmGetLabelAddress(s_FlipLabelIndex)) = 0;
 	*reinterpret_cast<vu32*>(gcmGetLabelAddress(s_SRGBWriteLabelIndex)) = 0;
+	m_ReadbackSequence = 0;
 	m_SRGBWriteCount = 0;
 
 	rsxSetColorMask(
@@ -438,6 +444,11 @@ void CGCMRenderer::Shutdown()
 	rsxFlushBuffer(context);
 	waitFinish();
 	m_FrameCount = 0;
+
+	m_Readbacks.RemoveAll();
+	m_PendingReadbackFrees.RemoveAll();
+	m_ReadbackHeap.Shutdown();
+	m_ReadbackSequence = 0;
 
 	DestroyMultisampleTarget();
 	m_MSAASampleCount = 1;
@@ -1368,6 +1379,343 @@ TextureHandle CGCMRenderer::GetIntermediateColorTexture() const
 bool CGCMRenderer::CopyIntermediateTarget()
 {
 	return false;
+}
+
+bool CGCMRenderer::IsReadbackLabelReached(uint32 targetLabel) const
+{
+	const uint32 completed =
+		*reinterpret_cast<const vu32*>(gcmGetLabelAddress(s_ReadbackLabelIndex));
+
+	return static_cast<int32>(completed - targetLabel) >= 0;
+}
+
+RSXAllocation_t CGCMRenderer::AllocReadbackMemory(uint64 byteCount)
+{
+	for (int32 i = m_PendingReadbackFrees.Count() - 1; i >= 0; i--)
+	{
+		if (IsReadbackLabelReached(m_PendingReadbackFrees[i].m_LabelValue))
+		{
+			m_ReadbackHeap.Free(m_PendingReadbackFrees[i].m_Alloc);
+			m_PendingReadbackFrees.FastRemove(i);
+		}
+	}
+
+	RSXAllocation_t alloc;
+	if (m_ReadbackHeap.GetSize() == 0 &&
+		!m_ReadbackHeap.Init(s_ReadbackHeapSize, RSXHeapLocation_t::Main))
+	{
+		Error("[CGCMRenderer] Failed to allocate readback memory\n");
+
+		return alloc;
+	}
+
+	if (byteCount <= s_ReadbackHeapSize)
+	{
+		alloc = m_ReadbackHeap.Alloc(uint32(byteCount), 128);
+	}
+	if (!alloc.m_pPtr)
+	{
+		Warning("[CGCMRenderer] Out of readback memory\n");
+	}
+
+	return alloc;
+}
+
+void CGCMRenderer::TransferLinesToMain(
+	uint32 dstOffset,
+	uint32 dstPitch,
+	uint32 srcOffset,
+	uint32 srcPitch,
+	uint32 lineBytes,
+	uint32 lineCount)
+{
+	while (lineCount > 0)
+	{
+		const uint32 lines = lineCount > s_MaxTransferLines
+			? s_MaxTransferLines
+			: lineCount;
+		rsxSetTransferData(
+			context,
+			GCM_TRANSFER_LOCAL_TO_MAIN,
+			dstOffset,
+			dstPitch,
+			srcOffset,
+			srcPitch,
+			lineBytes,
+			lines);
+		dstOffset += lines * dstPitch;
+		srcOffset += lines * srcPitch;
+		lineCount -= lines;
+	}
+}
+
+ReadbackHandle CGCMRenderer::SubmitReadback(const Readback_t& request)
+{
+	Readback_t readback = request;
+	m_ReadbackSequence++;
+	if (m_ReadbackSequence == 0)
+	{
+		m_ReadbackSequence = 1;
+	}
+	readback.m_LabelValue = m_ReadbackSequence;
+
+	const ReadbackHandle hReadback = m_Readbacks.AddHandle(readback);
+	if (hReadback == 0)
+	{
+		PendingReadbackFree_t pending = { readback.m_Alloc, readback.m_LabelValue };
+		m_PendingReadbackFrees.AddToTail(pending);
+	}
+	rsxSetWriteBackendLabel(
+		context, s_ReadbackLabelIndex, readback.m_LabelValue);
+	rsxFlushBuffer(context);
+
+	return hReadback;
+}
+
+void CGCMRenderer::BlitRenderTarget(
+	RenderTargetHandle hSource,
+	RenderTargetHandle hDestination)
+{
+	const RenderTargetResource_t* pSource =
+		m_RenderTargetResources.GetHandle(hSource);
+	const RenderTargetResource_t* pDestination =
+		m_RenderTargetResources.GetHandle(hDestination);
+	const TextureResource_t* pSourceColor = pSource
+		? m_TextureResources.GetHandle(pSource->m_hColorTexture)
+		: GCMGL_NULL;
+	const TextureResource_t* pDestinationColor = pDestination
+		? m_TextureResources.GetHandle(pDestination->m_hColorTexture)
+		: GCMGL_NULL;
+	if ((hSource != 0 && !pSourceColor) || !pDestinationColor)
+	{
+		Warning("[CGCMRenderer] Invalid blit render target\n");
+
+		return;
+	}
+
+	const bool isPostProcess = m_PostProcessState.m_pVertexProgram &&
+		m_PostProcessState.m_pQuadVertices &&
+		m_PostProcessState.m_pFragmentProgramBuffer;
+	uint32 sourceOffset = isPostProcess
+		? m_PostProcessState.m_OffscreenColorOffset
+		: color_offset[curr_fb];
+	uint32 sourcePitch = color_pitch;
+	uint32 sourceWidth = display_width;
+	uint32 sourceHeight = display_height;
+	if (pSourceColor)
+	{
+		sourceOffset = pSourceColor->m_Offset;
+		sourceWidth = pSourceColor->m_Width;
+		sourceHeight = pSourceColor->m_Height;
+		sourcePitch = (sourceWidth * 4 + 63u) & ~63u;
+	}
+	const uint32 width = pDestinationColor->m_Width;
+	const uint32 height = pDestinationColor->m_Height;
+	const uint32 pitch = (width * 4 + 63u) & ~63u;
+	if ((sourcePitch & 63u) != 0 || sourcePitch > 65535u || pitch > 65535u)
+	{
+		Warning("[CGCMRenderer] Unsupported blit pitch\n");
+
+		return;
+	}
+
+	gcmTransferScale scale;
+	memset(&scale, 0, sizeof(scale));
+	scale.conversion = GCM_TRANSFER_CONVERSION_TRUNCATE;
+	scale.format = GCM_TRANSFER_SCALE_FORMAT_A8R8G8B8;
+	scale.operation = GCM_TRANSFER_OPERATION_SRCCOPY;
+	scale.clipW = uint16(width);
+	scale.clipH = uint16(height);
+	scale.outW = uint16(width);
+	scale.outH = uint16(height);
+	scale.ratioX = rsxGetFixedSint32(float32(sourceWidth) / float32(width));
+	scale.ratioY = rsxGetFixedSint32(float32(sourceHeight) / float32(height));
+	scale.inW = uint16(sourceWidth);
+	scale.inH = uint16(sourceHeight);
+	scale.pitch = uint16(sourcePitch);
+	scale.origin = GCM_TRANSFER_ORIGIN_CENTER;
+	scale.interp = GCM_TRANSFER_INTERPOLATOR_LINEAR;
+	scale.offset = sourceOffset;
+
+	gcmTransferSurface surface;
+	memset(&surface, 0, sizeof(surface));
+	surface.format = GCM_TRANSFER_SURFACE_FORMAT_A8R8G8B8;
+	surface.pitch = uint16(pitch);
+	surface.offset = pDestinationColor->m_Offset;
+
+	rsxSetTransferScaleMode(
+		context, GCM_TRANSFER_LOCAL_TO_LOCAL, GCM_TRANSFER_SURFACE);
+	rsxSetTransferScaleSurface(context, &scale, &surface);
+	m_IsTextureCacheDirty = true;
+}
+
+ReadbackHandle CGCMRenderer::RequestTextureReadback(TextureHandle hTexture)
+{
+	const TextureResource_t* pTexture = m_TextureResources.GetHandle(hTexture);
+	if (!pTexture || !pTexture->m_pBuffer || pTexture->m_IsCubemap ||
+		pTexture->m_IsSwizzled ||
+		CTextureLayout::IsCompressedFormat(pTexture->m_Format) ||
+		pTexture->m_Format == TextureFormat_t::Depth16 ||
+		pTexture->m_Format == TextureFormat_t::Depth24 ||
+		pTexture->m_Format == TextureFormat_t::Depth32F ||
+		pTexture->m_Format == TextureFormat_t::Depth24Stencil8)
+	{
+		Warning("[CGCMRenderer] Invalid readback texture: %u\n", hTexture);
+
+		return 0;
+	}
+
+	Readback_t readback;
+	readback.m_Width = pTexture->m_Width;
+	readback.m_Height = pTexture->m_Height;
+	readback.m_Pitch = readback.m_Width * 4;
+	readback.m_ByteCount = uint64(readback.m_Pitch) * readback.m_Height;
+	readback.m_IsImage = true;
+	// Rendered content reads bottom-up, matching GL
+	readback.m_IsFlipY = pTexture->m_IsRenderTarget;
+	readback.m_Alloc = AllocReadbackMemory(readback.m_ByteCount);
+	if (!readback.m_Alloc.m_pPtr)
+	{
+		return 0;
+	}
+
+	TransferLinesToMain(
+		readback.m_Alloc.m_Offset,
+		readback.m_Pitch,
+		pTexture->m_Offset,
+		pTexture->m_IsRenderTarget
+			? ((readback.m_Width * 4 + 63u) & ~63u)
+			: readback.m_Pitch,
+		readback.m_Pitch,
+		readback.m_Height);
+
+	return SubmitReadback(readback);
+}
+
+ReadbackHandle CGCMRenderer::RequestBufferReadback(
+	BufferHandle hBuffer,
+	uint64 offset,
+	uint64 size)
+{
+	const BufferResource_t* pBuffer = m_BufferResources.GetHandle(hBuffer);
+	if (!pBuffer || size == 0 || !pBuffer->m_pPtr ||
+		offset > pBuffer->m_Size || size > pBuffer->m_Size - offset)
+	{
+		Warning("[CGCMRenderer] Invalid readback buffer: %u\n", hBuffer);
+
+		return 0;
+	}
+
+	Readback_t readback;
+	readback.m_ByteCount = size;
+	readback.m_Alloc = AllocReadbackMemory(size);
+	if (!readback.m_Alloc.m_pPtr)
+	{
+		return 0;
+	}
+
+	if (pBuffer->m_Alloc.m_pPtr)
+	{
+		const uint32 chunkBytes = 4096;
+		const uint32 dstOffset = readback.m_Alloc.m_Offset;
+		const uint32 srcOffset = pBuffer->m_Offset + uint32(offset);
+		const uint32 lines = uint32(size) / chunkBytes;
+		const uint32 copied = lines * chunkBytes;
+		TransferLinesToMain(
+			dstOffset,
+			chunkBytes,
+			srcOffset,
+			chunkBytes,
+			chunkBytes,
+			lines);
+		const uint32 tail = uint32(size) - copied;
+		if (tail > 0)
+		{
+			TransferLinesToMain(
+				dstOffset + copied, tail, srcOffset + copied, tail, tail, 1);
+		}
+	}
+	else
+	{
+		memcpy(
+			readback.m_Alloc.m_pPtr,
+			static_cast<const uint8*>(pBuffer->m_pPtr) + offset,
+			static_cast<size_t>(size));
+	}
+
+	return SubmitReadback(readback);
+}
+
+ReadbackStatus_t::Enum CGCMRenderer::GetReadbackStatus(
+	ReadbackHandle hReadback) const
+{
+	const Readback_t* pReadback = m_Readbacks.GetHandle(hReadback);
+	if (!pReadback)
+	{
+		return ReadbackStatus_t::Failed;
+	}
+
+	return IsReadbackLabelReached(pReadback->m_LabelValue)
+		? ReadbackStatus_t::Ready
+		: ReadbackStatus_t::Pending;
+}
+
+bool CGCMRenderer::GetReadbackData(
+	ReadbackHandle hReadback,
+	void* pData,
+	uint64 byteCount)
+{
+	const Readback_t* pReadback = m_Readbacks.GetHandle(hReadback);
+	if (!pReadback || !pData || byteCount < pReadback->m_ByteCount ||
+		GetReadbackStatus(hReadback) != ReadbackStatus_t::Ready)
+	{
+		return false;
+	}
+
+	__sync_synchronize();
+
+	const uint8* pSource =
+		static_cast<const uint8*>(pReadback->m_Alloc.m_pPtr);
+	if (!pReadback->m_IsImage)
+	{
+		memcpy(pData, pSource, static_cast<size_t>(pReadback->m_ByteCount));
+
+		return true;
+	}
+
+	uint8* pDestination = static_cast<uint8*>(pData);
+	for (uint32 y = 0; y < pReadback->m_Height; y++)
+	{
+		const uint32 row = pReadback->m_IsFlipY
+			? (pReadback->m_Height - 1 - y)
+			: y;
+		const uint8* pPixel = pSource + uint64(row) * pReadback->m_Pitch;
+		for (uint32 x = 0; x < pReadback->m_Width; x++)
+		{
+			pDestination[0] = pPixel[1];
+			pDestination[1] = pPixel[2];
+			pDestination[2] = pPixel[3];
+			pDestination[3] = pPixel[0];
+			pPixel += 4;
+			pDestination += 4;
+		}
+	}
+
+	return true;
+}
+
+void CGCMRenderer::DestroyReadback(ReadbackHandle hReadback)
+{
+	const Readback_t* pReadback = m_Readbacks.GetHandle(hReadback);
+	if (!pReadback)
+	{
+		return;
+	}
+
+	PendingReadbackFree_t pending = {
+		pReadback->m_Alloc, pReadback->m_LabelValue };
+	m_PendingReadbackFrees.AddToTail(pending);
+	m_Readbacks.RemoveHandle(hReadback);
 }
 
 TextureHandle CGCMRenderer::GetIntermediateCopyColorTexture() const

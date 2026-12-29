@@ -21,6 +21,7 @@
 #endif // SIMD_ENABLED
 
 static const uint32 s_DefaultMaxFrameLatency = 2;
+static const uint64 s_ReadbackRetainBytes = 256 * 1024;
 
 static bool HasExtension(const char* pName)
 {
@@ -261,6 +262,29 @@ bool CGLRenderer::Init(const RendererDesc_t& rendererDesc)
 
 void CGLRenderer::Shutdown()
 {
+	for (int32 i = m_Readbacks.FirstInorder();
+		m_Readbacks.IsValidIndex(i);
+		i = m_Readbacks.NextInorder(i))
+	{
+		Readback_t& readback = m_Readbacks.Element(i);
+		if (readback.m_Fence)
+		{
+			glDeleteSync(readback.m_Fence);
+			readback.m_Fence = nullptr;
+		}
+	}
+	m_Readbacks.RemoveAll();
+
+	for (int32 i = 0; i < m_ReadbackBuffers.Count(); i++)
+	{
+		ReadbackBuffer_t& buffer = m_ReadbackBuffers[i];
+		if (buffer.m_hBuffer)
+		{
+			glDeleteBuffers(1, &buffer.m_hBuffer);
+		}
+	}
+	m_ReadbackBuffers.RemoveAll();
+
 	for (uint32 i = 0; i < 2; i++)
 	{
 		if (m_StagingVertexBuffer[i].m_hID)
@@ -1220,6 +1244,295 @@ bool CGLRenderer::CopyIntermediateTarget()
 	SetRenderTarget(0);
 
 	return true;
+}
+
+int32 CGLRenderer::AcquireReadbackBuffer()
+{
+	for (int32 i = 0; i < m_ReadbackBuffers.Count(); i++)
+	{
+		if (!m_ReadbackBuffers[i].m_IsInUse)
+		{
+			m_ReadbackBuffers[i].m_IsInUse = true;
+
+			return i;
+		}
+	}
+
+	const int32 index = m_ReadbackBuffers.AddToTail(ReadbackBuffer_t());
+	m_ReadbackBuffers[index].m_IsInUse = true;
+
+	return index;
+}
+
+void CGLRenderer::EnsureReadbackBuffer(
+	ReadbackBuffer_t& buffer,
+	uint32 target,
+	uint64 byteCount)
+{
+	if (!buffer.m_hBuffer)
+	{
+		glGenBuffers(1, &buffer.m_hBuffer);
+		buffer.m_BufferCapacity = 0;
+	}
+
+	glBindBuffer(target, buffer.m_hBuffer);
+	if (buffer.m_BufferCapacity < byteCount)
+	{
+		glBufferData(
+			target,
+			GLsizeiptr(byteCount),
+			nullptr,
+			GL_STREAM_READ);
+		buffer.m_BufferCapacity = byteCount;
+	}
+}
+
+ReadbackHandle CGLRenderer::SubmitReadback(int32 bufferIndex, uint64 byteCount)
+{
+	GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+	if (!fence)
+	{
+		m_ReadbackBuffers[bufferIndex].m_IsInUse = false;
+
+		return 0;
+	}
+
+	Readback_t readback;
+	readback.m_Fence = fence;
+	readback.m_ByteCount = byteCount;
+	readback.m_BufferIndex = bufferIndex;
+	const ReadbackHandle hReadback = m_Readbacks.AddHandle(readback);
+	if (hReadback == 0)
+	{
+		glDeleteSync(fence);
+		m_ReadbackBuffers[bufferIndex].m_IsInUse = false;
+
+		return 0;
+	}
+
+	glFlush();
+
+	return hReadback;
+}
+
+void CGLRenderer::BlitRenderTarget(
+	RenderTargetHandle hSource,
+	RenderTargetHandle hDestination)
+{
+	const RenderTargetResource_t* pSource =
+		m_RenderTargetResources.GetHandle(hSource);
+	const RenderTargetResource_t* pDestination =
+		m_RenderTargetResources.GetHandle(hDestination);
+	if ((hSource != 0 && !pSource) || !pDestination)
+	{
+		Warning("[CGLRenderer] Invalid blit render target\n");
+
+		return;
+	}
+
+	uint32 width;
+	uint32 height;
+	GetFramebufferSize(width, height);
+	if (pSource)
+	{
+		width = pSource->m_Width;
+		height = pSource->m_Height;
+	}
+
+	GLint readFramebuffer;
+	GLint drawFramebuffer;
+	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
+	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
+	const GLboolean isSrgbWrite = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+	const GLboolean isScissor = glIsEnabled(GL_SCISSOR_TEST);
+	// No sRGB conversion: filtering runs in the stored encoded space
+	glDisable(GL_FRAMEBUFFER_SRGB);
+	glDisable(GL_SCISSOR_TEST);
+	glBindFramebuffer(
+		GL_READ_FRAMEBUFFER, pSource ? pSource->m_hFramebuffer : 0);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, pDestination->m_hFramebuffer);
+	glBlitFramebuffer(
+		0,
+		0,
+		GLint(width),
+		GLint(height),
+		0,
+		0,
+		GLint(pDestination->m_Width),
+		GLint(pDestination->m_Height),
+		GL_COLOR_BUFFER_BIT,
+		GL_LINEAR);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(readFramebuffer));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(drawFramebuffer));
+	if (isSrgbWrite == GL_TRUE)
+	{
+		glEnable(GL_FRAMEBUFFER_SRGB);
+	}
+	if (isScissor == GL_TRUE)
+	{
+		glEnable(GL_SCISSOR_TEST);
+	}
+}
+
+ReadbackHandle CGLRenderer::RequestTextureReadback(TextureHandle hTexture)
+{
+	const TextureResource_t* pTexture = m_TextureResources.GetHandle(hTexture);
+	if (!pTexture || pTexture->m_Target != GL_TEXTURE_2D ||
+		pTexture->m_Format == TextureFormat_t::Depth16 ||
+		pTexture->m_Format == TextureFormat_t::Depth24 ||
+		pTexture->m_Format == TextureFormat_t::Depth32F ||
+		pTexture->m_Format == TextureFormat_t::Depth24Stencil8)
+	{
+		Warning("[CGLRenderer] Invalid readback texture: %u\n", hTexture);
+
+		return 0;
+	}
+
+	const uint64 byteCount =
+		uint64(pTexture->m_Width) * pTexture->m_Height * 4;
+	const int32 bufferIndex = AcquireReadbackBuffer();
+	GLint textureBinding;
+	GLint pixelPackBuffer;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureBinding);
+	glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pixelPackBuffer);
+	EnsureReadbackBuffer(
+		m_ReadbackBuffers[bufferIndex], GL_PIXEL_PACK_BUFFER, byteCount);
+	glBindTexture(GL_TEXTURE_2D, pTexture->m_hID);
+	glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+	glBindTexture(GL_TEXTURE_2D, GLuint(textureBinding));
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, GLuint(pixelPackBuffer));
+
+	return SubmitReadback(bufferIndex, byteCount);
+}
+
+ReadbackHandle CGLRenderer::RequestBufferReadback(
+	BufferHandle hBuffer,
+	uint64 offset,
+	uint64 size)
+{
+	const BufferResource_t* pBuffer = m_BufferResources.GetHandle(hBuffer);
+	if (!pBuffer)
+	{
+		Warning("[CGLRenderer] Invalid readback buffer: %u\n", hBuffer);
+
+		return 0;
+	}
+
+	const BufferResource_t& buffer = *pBuffer;
+	if (size == 0 || !buffer.m_hID || offset > buffer.m_Size ||
+		size > buffer.m_Size - offset)
+	{
+		Warning("[CGLRenderer] Invalid readback buffer: %u\n", hBuffer);
+
+		return 0;
+	}
+
+	const int32 bufferIndex = AcquireReadbackBuffer();
+	ReadbackBuffer_t& readbackBuffer = m_ReadbackBuffers[bufferIndex];
+	GLint readBuffer;
+	GLint writeBuffer;
+	glGetIntegerv(GL_COPY_READ_BUFFER, &readBuffer);
+	glGetIntegerv(GL_COPY_WRITE_BUFFER, &writeBuffer);
+	EnsureReadbackBuffer(readbackBuffer, GL_COPY_WRITE_BUFFER, size);
+	glBindBuffer(GL_COPY_READ_BUFFER, buffer.m_hID);
+	glCopyBufferSubData(
+		GL_COPY_READ_BUFFER,
+		GL_COPY_WRITE_BUFFER,
+		static_cast<GLintptr>(offset),
+		0,
+		static_cast<GLsizeiptr>(size));
+	glBindBuffer(GL_COPY_READ_BUFFER, GLuint(readBuffer));
+	glBindBuffer(GL_COPY_WRITE_BUFFER, GLuint(writeBuffer));
+
+	return SubmitReadback(bufferIndex, size);
+}
+
+ReadbackStatus_t::Enum CGLRenderer::GetReadbackStatus(
+	ReadbackHandle hReadback) const
+{
+	const Readback_t* pReadback = m_Readbacks.GetHandle(hReadback);
+	if (!pReadback || !pReadback->m_Fence)
+	{
+		return ReadbackStatus_t::Failed;
+	}
+
+	const GLenum status = glClientWaitSync(pReadback->m_Fence, 0, 0);
+	if (status == GL_WAIT_FAILED)
+	{
+		return ReadbackStatus_t::Failed;
+	}
+
+	return status == GL_TIMEOUT_EXPIRED
+		? ReadbackStatus_t::Pending
+		: ReadbackStatus_t::Ready;
+}
+
+bool CGLRenderer::GetReadbackData(
+	ReadbackHandle hReadback,
+	void* pData,
+	uint64 byteCount)
+{
+	const Readback_t* pReadback = m_Readbacks.GetHandle(hReadback);
+	if (!pReadback || !pData || pReadback->m_BufferIndex < 0 ||
+		byteCount < pReadback->m_ByteCount ||
+		GetReadbackStatus(hReadback) != ReadbackStatus_t::Ready)
+	{
+		return false;
+	}
+
+	const ReadbackBuffer_t& buffer = m_ReadbackBuffers[pReadback->m_BufferIndex];
+	if (!buffer.m_hBuffer)
+	{
+		return false;
+	}
+
+	GLint readBuffer;
+	glGetIntegerv(GL_COPY_READ_BUFFER, &readBuffer);
+	glBindBuffer(GL_COPY_READ_BUFFER, buffer.m_hBuffer);
+	const void* pMapped = glMapBufferRange(
+		GL_COPY_READ_BUFFER,
+		0,
+		GLsizeiptr(pReadback->m_ByteCount),
+		GL_MAP_READ_BIT);
+	bool isRead = false;
+	if (pMapped)
+	{
+		memcpy(pData, pMapped, static_cast<size_t>(pReadback->m_ByteCount));
+		isRead = glUnmapBuffer(GL_COPY_READ_BUFFER) == GL_TRUE;
+	}
+	glBindBuffer(GL_COPY_READ_BUFFER, GLuint(readBuffer));
+
+	return isRead;
+}
+
+void CGLRenderer::DestroyReadback(
+	ReadbackHandle hReadback)
+{
+	Readback_t* pReadback = m_Readbacks.GetHandle(hReadback);
+	if (!pReadback)
+	{
+		return;
+	}
+
+	if (pReadback->m_Fence)
+	{
+		glDeleteSync(pReadback->m_Fence);
+		pReadback->m_Fence = nullptr;
+	}
+	if (pReadback->m_BufferIndex >= 0)
+	{
+		ReadbackBuffer_t& buffer = m_ReadbackBuffers[pReadback->m_BufferIndex];
+		if (buffer.m_hBuffer &&
+			buffer.m_BufferCapacity > s_ReadbackRetainBytes)
+		{
+			glDeleteBuffers(1, &buffer.m_hBuffer);
+			buffer.m_hBuffer = 0;
+			buffer.m_BufferCapacity = 0;
+		}
+		buffer.m_IsInUse = false;
+	}
+
+	m_Readbacks.RemoveHandle(hReadback);
 }
 
 TextureHandle CGLRenderer::GetIntermediateCopyColorTexture() const

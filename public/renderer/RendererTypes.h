@@ -26,6 +26,7 @@ typedef uint32 TextureHandle;
 typedef uint32 SamplerHandle;
 typedef uint32 RenderTargetHandle;
 typedef uint32 UniformBlockLayoutHandle;
+typedef uint32 ReadbackHandle;
 
 struct RendererDesc_t
 {
@@ -104,6 +105,16 @@ struct Rect_t
 		m_Height(h)
 	{
 	}
+};
+
+struct ReadbackStatus_t
+{
+	enum Enum
+	{
+		Pending,
+		Ready,
+		Failed
+	};
 };
 
 struct BufferUsage_t

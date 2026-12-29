@@ -77,6 +77,23 @@ public:
 	virtual TextureHandle GetIntermediateColorTexture() const GCMGL_OVERRIDE;
 	virtual void BlitIntermediateTarget() GCMGL_OVERRIDE;
 	virtual bool CopyIntermediateTarget() GCMGL_OVERRIDE;
+	virtual void BlitRenderTarget(
+		RenderTargetHandle hSource,
+		RenderTargetHandle hDestination) GCMGL_OVERRIDE;
+	virtual ReadbackHandle RequestTextureReadback(
+		TextureHandle hTexture) GCMGL_OVERRIDE;
+	virtual ReadbackHandle RequestBufferReadback(
+		BufferHandle hBuffer,
+		uint64 offset,
+		uint64 size) GCMGL_OVERRIDE;
+	virtual ReadbackStatus_t::Enum GetReadbackStatus(
+		ReadbackHandle hReadback) const GCMGL_OVERRIDE;
+	virtual bool GetReadbackData(
+		ReadbackHandle hReadback,
+		void* pData,
+		uint64 byteCount) GCMGL_OVERRIDE;
+	virtual void DestroyReadback(
+		ReadbackHandle hReadback) GCMGL_OVERRIDE;
 	virtual TextureHandle GetIntermediateCopyColorTexture() const
 		GCMGL_OVERRIDE;
 	virtual TextureHandle GetIntermediateCopyDepthTexture() const
@@ -263,6 +280,34 @@ protected:
 	CUtlHandleTable<BufferResource_t, BufferHandle> m_BufferResources;
 	int32 m_StagingIndex;
 private:
+	struct ReadbackBuffer_t
+	{
+		ReadbackBuffer_t() :
+			m_BufferCapacity(0),
+			m_hBuffer(0),
+			m_IsInUse(false)
+		{
+		}
+
+		uint64 m_BufferCapacity;
+		uint32 m_hBuffer;
+		bool m_IsInUse;
+	};
+
+	struct Readback_t
+	{
+		Readback_t() :
+			m_Fence(nullptr),
+			m_ByteCount(0),
+			m_BufferIndex(-1)
+		{
+		}
+
+		GLsync m_Fence;
+		uint64 m_ByteCount;
+		int32 m_BufferIndex;
+	};
+
 	struct TextureResource_t
 	{
 		uint64 m_Size;
@@ -275,6 +320,13 @@ private:
 		bool m_IsCubemap;
 		bool m_IsRenderTarget;
 	};
+
+	int32 AcquireReadbackBuffer();
+	void EnsureReadbackBuffer(
+		ReadbackBuffer_t& buffer,
+		uint32 target,
+		uint64 byteCount);
+	ReadbackHandle SubmitReadback(int32 bufferIndex, uint64 byteCount);
 
 	struct RenderTargetResource_t
 	{
@@ -335,6 +387,8 @@ private:
 	uint64 m_TextureBytes;
 	uint64 m_RenderTargetBytes;
 	uint64 m_MultisampleBytes;
+	CUtlHandleTable<Readback_t, ReadbackHandle> m_Readbacks;
+	CUtlVector<ReadbackBuffer_t> m_ReadbackBuffers;
 };
 
 #endif // GL_RENDERER_H

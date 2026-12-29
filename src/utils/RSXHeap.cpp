@@ -12,26 +12,77 @@
 #include "utils/UtlMemory.h"
 #include <new>
 #include <stdlib.h>
+#include <rsx/gcm_sys.h>
+#include <sys/memory.h>
 
 static const uint32 NO_SPACE = 0xffffffff;
 static const uint32 s_MaxAlignment = 128;
 
-bool CRSXHeap::Init(uint32 size)
+bool CRSXHeap::InitMemory(uint32 size)
 {
-	m_pBase = rsxMemalign(s_MaxAlignment, size);
-	if (!m_pBase)
+	if (m_Location == RSXHeapLocation_t::Local)
+	{
+		m_pBase = rsxMemalign(s_MaxAlignment, size);
+		if (!m_pBase)
+		{
+			return false;
+		}
+		rsxAddressToOffset(m_pBase, &m_BaseRSXOffset);
+
+		return true;
+	}
+
+	sys_mem_addr_t addr = 0;
+	if (sysMemoryAllocate(size, SYS_MEMORY_PAGE_SIZE_1M, &addr) != 0)
 	{
 		return false;
 	}
 
-	rsxAddressToOffset(m_pBase, &m_BaseRSXOffset);
+	void* pMain = reinterpret_cast<void*>(addr);
+	if (gcmMapMainMemory(pMain, size, &m_BaseRSXOffset) != 0)
+	{
+		sysMemoryFree(addr);
+
+		return false;
+	}
+	m_pBase = pMain;
+
+	return true;
+}
+
+void CRSXHeap::FreeMemory()
+{
+	if (!m_pBase)
+	{
+		return;
+	}
+
+	if (m_Location == RSXHeapLocation_t::Local)
+	{
+		rsxFree(m_pBase);
+	}
+	else
+	{
+		gcmUnmapEaIoAddress(m_pBase);
+		sysMemoryFree(
+			static_cast<sys_mem_addr_t>(reinterpret_cast<uintptr_t>(m_pBase)));
+	}
+	m_pBase = GCMGL_NULL;
+}
+
+bool CRSXHeap::Init(uint32 size, RSXHeapLocation_t::Enum location)
+{
+	m_Location = location;
+	if (!InitMemory(size))
+	{
+		return false;
+	}
 	m_Size = size;
 
 	void* pMem = CUtlMemory::Alloc(sizeof(OffsetAllocator::Allocator));
 	if (!pMem)
 	{
-		rsxFree(m_pBase);
-		m_pBase = GCMGL_NULL;
+		FreeMemory();
 		m_Size = 0;
 
 		return false;
@@ -50,11 +101,7 @@ void CRSXHeap::Shutdown()
 		CUtlMemory::Free(m_pAllocator);
 		m_pAllocator = GCMGL_NULL;
 	}
-	if (m_pBase)
-	{
-		rsxFree(m_pBase);
-		m_pBase = GCMGL_NULL;
-	}
+	FreeMemory();
 
 	m_Size = 0;
 }

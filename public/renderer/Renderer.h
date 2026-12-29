@@ -91,6 +91,23 @@ public:
 	virtual TextureHandle GetIntermediateColorTexture() const = 0;
 	virtual void BlitIntermediateTarget() = 0;
 	virtual bool CopyIntermediateTarget() = 0;
+	virtual void BlitRenderTarget(
+		RenderTargetHandle hSource,
+		RenderTargetHandle hDestination) = 0;
+	virtual ReadbackHandle RequestTextureReadback(
+		TextureHandle hTexture) = 0;
+	virtual ReadbackHandle RequestBufferReadback(
+		BufferHandle hBuffer,
+		uint64 offset,
+		uint64 size) = 0;
+	virtual ReadbackStatus_t::Enum GetReadbackStatus(
+		ReadbackHandle hReadback) const = 0;
+	virtual bool GetReadbackData(
+		ReadbackHandle hReadback,
+		void* pData,
+		uint64 byteCount) = 0;
+	virtual void DestroyReadback(
+		ReadbackHandle hReadback) = 0;
 	virtual TextureHandle GetIntermediateCopyColorTexture() const = 0;
 	virtual TextureHandle GetIntermediateCopyDepthTexture() const = 0;
 
