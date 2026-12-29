@@ -12,7 +12,6 @@
 
 CRenderer::CRenderer() :
 	m_StateDirtyFlags(StateDirtyFlags_t::All),
-	m_NextHandle(1),
 	m_Stats()
 {
 	m_PipelineState.m_IndexOffset = 0;
@@ -190,45 +189,39 @@ void CRenderer::SetIndexBuffer(BufferHandle hBuffer, uint64 offset)
 UniformBlockLayoutHandle CRenderer::CreateUniformBlockLayout(
 	const UniformBlockLayout_t& layout)
 {
-	uint32 handle = AllocHandle();
-	m_UniformBlockLayouts.Insert(handle, layout);
-
-	return handle;
+	return m_UniformBlockLayouts.AddHandle(layout);
 }
 
 void CRenderer::DestroyUniformBlockLayout(
 	UniformBlockLayoutHandle hLayout)
 {
-	int32 layoutIndex = m_UniformBlockLayouts.Find(hLayout);
-	if (layoutIndex == m_UniformBlockLayouts.InvalidIndex())
+	if (!m_UniformBlockLayouts.IsHandleValid(hLayout))
 	{
 		Warning(
-			"[CRenderer] Invalid uniform block layout handle: %d\n",
+			"[CRenderer] Invalid uniform block layout handle: %u\n",
 			hLayout);
 
 		return;
 	}
 
-	m_UniformBlockLayouts.Remove(hLayout);
+	m_UniformBlockLayouts.RemoveHandle(hLayout);
 
-	for (int32 i = m_UniformLayoutCache.FirstInorder();
-		m_UniformLayoutCache.IsValidIndex(i);
-		i = m_UniformLayoutCache.NextInorder(i))
+	for (int32 i = m_UniformLayoutCache.Count() - 1; i >= 0; --i)
 	{
-		CUtlMap<uint32, UniformBlockLayoutHandle>& programCache =
-			m_UniformLayoutCache.Element(i);
-
-		for (int32 j = programCache.FirstInorder();
-			programCache.IsValidIndex(j);)
+		if (m_UniformLayoutCache[i].m_hLayout == hLayout)
 		{
-			int32 next = programCache.NextInorder(j);
+			m_UniformLayoutCache.FastRemove(i);
+		}
+	}
+}
 
-			if (programCache.Element(j) == hLayout)
-			{
-				programCache.Remove(programCache.Key(j));
-			}
-
-			j = next;
+void CRenderer::InvalidateProgramUniformLayouts(ShaderProgramHandle hProgram)
+{
+	for (int32 i = m_UniformLayoutCache.Count() - 1; i >= 0; --i)
+	{
+		if (m_UniformLayoutCache[i].m_hProgram == hProgram)
+		{
+			m_UniformLayoutCache.FastRemove(i);
 		}
 	}
 }
@@ -425,28 +418,25 @@ UniformBlockLayoutHandle CRenderer::GetOrCreateUniformBlockLayout(
 	ShaderProgramHandle hProgram,
 	const UniformBlockLayout_t& layout)
 {
-	int32 programIndex = m_UniformLayoutCache.Find(hProgram);
-	if (programIndex != m_UniformLayoutCache.InvalidIndex())
+	for (int32 i = 0; i < m_UniformLayoutCache.Count(); i++)
 	{
-		CUtlMap<uint32, UniformBlockLayoutHandle>& programCache =
-			m_UniformLayoutCache.Element(programIndex);
-		int32 cacheIndex = programCache.Find(layout.m_Binding);
-		if (cacheIndex != programCache.InvalidIndex())
+		const UniformLayoutCacheEntry_t& entry = m_UniformLayoutCache[i];
+		if (entry.m_hProgram == hProgram &&
+			entry.m_Binding == layout.m_Binding)
 		{
-			return programCache.Element(cacheIndex);
+			return entry.m_hLayout;
 		}
-
-		UniformBlockLayoutHandle hLayout = CreateUniformBlockLayout(layout);
-		programCache.Insert(layout.m_Binding, hLayout);
-
-		return hLayout;
 	}
 
 	UniformBlockLayoutHandle hLayout = CreateUniformBlockLayout(layout);
-
-	CUtlMap<uint32, UniformBlockLayoutHandle> programCache;
-	programCache.Insert(layout.m_Binding, hLayout);
-	m_UniformLayoutCache.Insert(hProgram, programCache);
+	if (hLayout != 0)
+	{
+		UniformLayoutCacheEntry_t entry;
+		entry.m_hProgram = hProgram;
+		entry.m_Binding = layout.m_Binding;
+		entry.m_hLayout = hLayout;
+		m_UniformLayoutCache.AddToTail(entry);
+	}
 
 	return hLayout;
 }

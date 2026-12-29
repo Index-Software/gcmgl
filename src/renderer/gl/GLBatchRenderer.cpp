@@ -356,27 +356,21 @@ void CGLBatchRenderer::DrawBatchedChunk(
 	uint32 startVertex)
 {
 	const CVertexLayout* pVertexLayout = m_PipelineState.m_pVertexLayout;
+	const BufferResource_t* pVertexBuffer = m_BufferResources.GetHandle(
+		m_PipelineState.m_hVertexBuffer);
+	if (!pVertexBuffer) return;
+
 	const char* pSrcVertexData = reinterpret_cast<const char*>(
-		m_BufferResources.Element(
-			m_BufferResources.Find(
-				m_PipelineState.m_hVertexBuffer)).m_pPtr) +
+		pVertexBuffer->m_pPtr) +
 		(uint64(startVertex) * pVertexLayout->GetStride());
 	uint32 vertexStride = pVertexLayout->GetStride();
 	uint32 totalVertices = vertexCount * chunkSize;
 	uint32 totalVertexDataSize = totalVertices * vertexStride;
-	int32 vertexBufferIndex = m_BufferResources.Find(
-		m_PipelineState.m_hVertexBuffer);
-	if (vertexBufferIndex == m_BufferResources.InvalidIndex()) return;
 
 	StagingBuffer_t& stagingVertexBuffer = m_StagingVertexBuffer[m_StagingIndex];
 	if (uint32(stagingVertexBuffer.m_Data.Count()) < totalVertexDataSize)
 	{
 		stagingVertexBuffer.m_Data.SetCount(int32(totalVertexDataSize));
-		if (!stagingVertexBuffer.m_hBuffer)
-		{
-			stagingVertexBuffer.m_hBuffer = m_NextHandle++;
-		}
-
 		const BufferResource_t stagingVertexBufferResource = {
 			uint64(stagingVertexBuffer.m_Data.Count()),
 			stagingVertexBuffer.m_Data.Base(),
@@ -384,9 +378,17 @@ void CGLBatchRenderer::DrawBatchedChunk(
 			GL_ARRAY_BUFFER,
 			false
 		};
-		m_BufferResources.Insert(
-			stagingVertexBuffer.m_hBuffer,
-			stagingVertexBufferResource);
+		BufferResource_t* pStagingResource = m_BufferResources.GetHandle(
+			stagingVertexBuffer.m_hBuffer);
+		if (pStagingResource)
+		{
+			*pStagingResource = stagingVertexBufferResource;
+		}
+		else
+		{
+			stagingVertexBuffer.m_hBuffer = m_BufferResources.AddHandle(
+				stagingVertexBufferResource);
+		}
 	}
 
 	char* pDstVertexData = reinterpret_cast<char*>(
@@ -490,9 +492,17 @@ void CGLBatchRenderer::DrawBatchedChunk(
 		GL_ARRAY_BUFFER,
 		false
 	};
-	m_BufferResources.Insert(
-		stagingVertexBuffer.m_hBuffer,
-		stagingVertexBufferResource);
+	BufferResource_t* pStagingVertexResource = m_BufferResources.GetHandle(
+		stagingVertexBuffer.m_hBuffer);
+	if (pStagingVertexResource)
+	{
+		*pStagingVertexResource = stagingVertexBufferResource;
+	}
+	else
+	{
+		stagingVertexBuffer.m_hBuffer = m_BufferResources.AddHandle(
+			stagingVertexBufferResource);
+	}
 
 	BufferHandle hOriginalVertexBuffer = m_PipelineState.m_hVertexBuffer;
 	uint32 originalVertexOffset = m_PipelineState.m_VertexOffset;
@@ -560,14 +570,27 @@ void CGLBatchRenderer::DrawIndexedBatchedChunk(
 	int32 baseVertex)
 {
 	const CVertexLayout* pVertexLayout = m_PipelineState.m_pVertexLayout;
+	const BufferResource_t* pVertexBuffer = m_BufferResources.GetHandle(
+		m_PipelineState.m_hVertexBuffer);
+	const BufferResource_t* pIndexBuffer = m_BufferResources.GetHandle(
+		m_PipelineState.m_hIndexBuffer);
+	if (!pVertexBuffer || !pIndexBuffer)
+	{
+		return;
+	}
+
+	if (pIndexBuffer->m_IndexFormat != IndexFormat_t::UInt32)
+	{
+		Warning("[CGLBatchRenderer] Batched draws need 32 bit indices\n");
+
+		return;
+	}
+
 	const char* pSrcVertexData = reinterpret_cast<const char*>(
-		m_BufferResources.Element(
-			m_BufferResources.Find(m_PipelineState.m_hVertexBuffer)).m_pPtr) +
+		pVertexBuffer->m_pPtr) +
 		int64(baseVertex) * int32(pVertexLayout->GetStride());
 	const uint32* pSrcIndices = reinterpret_cast<const uint32*>(
-		reinterpret_cast<const char*>(
-			m_BufferResources.Element(
-				m_BufferResources.Find(m_PipelineState.m_hIndexBuffer)).m_pPtr) +
+		reinterpret_cast<const char*>(pIndexBuffer->m_pPtr) +
 		m_PipelineState.m_IndexOffset +
 		uint64(startIndex) * sizeof(uint32));
 	uint32 vertexStride = pVertexLayout->GetStride();
@@ -575,34 +598,11 @@ void CGLBatchRenderer::DrawIndexedBatchedChunk(
 	uint32 totalIndices = indexCount * chunkSize;
 	const uint64 totalVertexDataSize = uint64(totalVertices) * vertexStride;
 	const uint64 totalIndexDataSize = uint64(totalIndices) * sizeof(uint32);
-	int32 vertexBufferIndex =
-		m_BufferResources.Find(m_PipelineState.m_hVertexBuffer);
-	int32 indexBufferIndex =
-		m_BufferResources.Find(m_PipelineState.m_hIndexBuffer);
-
-	if (vertexBufferIndex == m_BufferResources.InvalidIndex() ||
-		indexBufferIndex == m_BufferResources.InvalidIndex())
-	{
-		return;
-	}
-
-	if (m_BufferResources.Element(indexBufferIndex).m_IndexFormat !=
-		IndexFormat_t::UInt32)
-	{
-		Warning("[CGLBatchRenderer] Batched draws need 32 bit indices\n");
-
-		return;
-	}
 
 	StagingBuffer_t& stagingVertexBuffer = m_StagingVertexBuffer[m_StagingIndex];
 	if (uint64(stagingVertexBuffer.m_Data.Count()) < totalVertexDataSize)
 	{
 		stagingVertexBuffer.m_Data.SetCount(int32(totalVertexDataSize));
-		if (!stagingVertexBuffer.m_hBuffer)
-		{
-			stagingVertexBuffer.m_hBuffer = m_NextHandle++;
-		}
-
 		const BufferResource_t stagingVertexBufferResource = {
 			uint64(stagingVertexBuffer.m_Data.Count()),
 			stagingVertexBuffer.m_Data.Base(),
@@ -610,9 +610,17 @@ void CGLBatchRenderer::DrawIndexedBatchedChunk(
 			GL_ARRAY_BUFFER,
 			false
 		};
-		m_BufferResources.Insert(
-			stagingVertexBuffer.m_hBuffer,
-			stagingVertexBufferResource);
+		BufferResource_t* pStagingResource = m_BufferResources.GetHandle(
+			stagingVertexBuffer.m_hBuffer);
+		if (pStagingResource)
+		{
+			*pStagingResource = stagingVertexBufferResource;
+		}
+		else
+		{
+			stagingVertexBuffer.m_hBuffer = m_BufferResources.AddHandle(
+				stagingVertexBufferResource);
+		}
 	}
 
 	char* pDstVertexData = reinterpret_cast<char*>(
@@ -622,11 +630,6 @@ void CGLBatchRenderer::DrawIndexedBatchedChunk(
 	if (uint64(stagingIndexBuffer.m_Data.Count()) < totalIndexDataSize)
 	{
 		stagingIndexBuffer.m_Data.SetCount(int32(totalIndexDataSize));
-		if (!stagingIndexBuffer.m_hBuffer)
-		{
-			stagingIndexBuffer.m_hBuffer = m_NextHandle++;
-		}
-
 		const BufferResource_t stagingIndexBufferResource = {
 			uint64(stagingIndexBuffer.m_Data.Count()),
 			stagingIndexBuffer.m_Data.Base(),
@@ -636,9 +639,17 @@ void CGLBatchRenderer::DrawIndexedBatchedChunk(
 			false,
 			IndexFormat_t::UInt32
 		};
-		m_BufferResources.Insert(
-			stagingIndexBuffer.m_hBuffer,
-			stagingIndexBufferResource);
+		BufferResource_t* pStagingResource = m_BufferResources.GetHandle(
+			stagingIndexBuffer.m_hBuffer);
+		if (pStagingResource)
+		{
+			*pStagingResource = stagingIndexBufferResource;
+		}
+		else
+		{
+			stagingIndexBuffer.m_hBuffer = m_BufferResources.AddHandle(
+				stagingIndexBufferResource);
+		}
 	}
 
 	uint32* pDstIndexData = reinterpret_cast<uint32*>(
@@ -761,9 +772,17 @@ void CGLBatchRenderer::DrawIndexedBatchedChunk(
 		GL_ARRAY_BUFFER,
 		false
 	};
-	m_BufferResources.Insert(
-		stagingVertexBuffer.m_hBuffer,
-		stagingVertexBufferResource);
+	BufferResource_t* pStagingVertexResource = m_BufferResources.GetHandle(
+		stagingVertexBuffer.m_hBuffer);
+	if (pStagingVertexResource)
+	{
+		*pStagingVertexResource = stagingVertexBufferResource;
+	}
+	else
+	{
+		stagingVertexBuffer.m_hBuffer = m_BufferResources.AddHandle(
+			stagingVertexBufferResource);
+	}
 
 	const BufferResource_t stagingIndexBufferResource = {
 		totalIndexDataSize,
@@ -774,9 +793,17 @@ void CGLBatchRenderer::DrawIndexedBatchedChunk(
 		false,
 		IndexFormat_t::UInt32
 	};
-	m_BufferResources.Insert(
-		stagingIndexBuffer.m_hBuffer,
-		stagingIndexBufferResource);
+	BufferResource_t* pStagingIndexResource = m_BufferResources.GetHandle(
+		stagingIndexBuffer.m_hBuffer);
+	if (pStagingIndexResource)
+	{
+		*pStagingIndexResource = stagingIndexBufferResource;
+	}
+	else
+	{
+		stagingIndexBuffer.m_hBuffer = m_BufferResources.AddHandle(
+			stagingIndexBufferResource);
+	}
 
 	uint64 originalIndexOffset = m_PipelineState.m_IndexOffset;
 	BufferHandle hOriginalVertexBuffer = m_PipelineState.m_hVertexBuffer;

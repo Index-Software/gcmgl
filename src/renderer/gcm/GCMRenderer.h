@@ -251,7 +251,7 @@ protected:
 
 	StagingBuffer_t m_StagingVertexBuffer[2];
 	StagingBuffer_t m_StagingIndexBuffer[2];
-	CUtlMap<BufferHandle, BufferResource_t, 1024> m_BufferResources;
+	CUtlHandleTable<BufferResource_t, BufferHandle> m_BufferResources;
 
 	static const uint32 s_StaticHeapSize = 96 * 1024 * 1024;
 	static const uint32 s_DynamicHeapSize = 16 * 1024 * 1024;
@@ -353,11 +353,33 @@ private:
 	static const uint8 s_MultisampleDepthTileIndex = 1;
 
 	void WaitFrame(uint32 frame);
+	struct BoundUniform_t
+	{
+		BufferHandle m_hBuffer;
+		uint32 m_Slot;
+		ShaderStage_t m_Stage;
+	};
+
+	struct UniformShadow_t
+	{
+		UniformShadow_t() :
+			m_IsVertexDirty(false),
+			m_IsFragmentDirty(false)
+		{
+		}
+
+		CUtlVector<uint8> m_VertexData;
+		CUtlVector<uint8> m_FragmentData;
+		bool m_IsVertexDirty;
+		bool m_IsFragmentDirty;
+	};
 
 	struct ProgramResource_t
 	{
 		CUtlMap<CFixedString, rsxProgramConst*> m_VertexProgramConstCache;
 		CUtlMap<CFixedString, rsxProgramConst*> m_FragmentProgramConstCache;
+		CUtlMap<uint32, UniformShadow_t> m_UniformShadows;
+		CUtlMap<uint32, BoundUniform_t> m_UniformBuffers;
 		void* m_pVertexProgramAligned;
 		const rsxVertexProgram* m_pVertexProgram;
 		void* m_pVertexProgramUCode;
@@ -371,7 +393,7 @@ private:
 		RSXAllocation_t m_FragmentProgramBufferAlloc;
 	};
 
-	CUtlMap<ShaderProgramHandle, ProgramResource_t> m_ProgramResources;
+	CUtlHandleTable<ProgramResource_t, ShaderProgramHandle> m_ProgramResources;
 
 	struct TextureResource_t
 	{
@@ -417,27 +439,6 @@ private:
 		bool m_IsCubemap;
 	};
 
-	struct BoundUniform_t
-	{
-		BufferHandle m_hBuffer;
-		uint32 m_Slot;
-		ShaderStage_t m_Stage;
-	};
-
-	struct UniformShadow_t
-	{
-		UniformShadow_t() :
-			m_IsVertexDirty(false),
-			m_IsFragmentDirty(false)
-		{
-		}
-
-		CUtlVector<uint8> m_VertexData;
-		CUtlVector<uint8> m_FragmentData;
-		bool m_IsVertexDirty;
-		bool m_IsFragmentDirty;
-	};
-
 	void UnbindOverlappingUniforms(
 		CUtlMap<uint32, BoundUniform_t>& boundUniforms,
 		const UniformBlockLayout_t& layout,
@@ -450,12 +451,9 @@ private:
 	bool CreateMultisampleTarget();
 	void DestroyMultisampleTarget();
 
-	CUtlMap<ShaderProgramHandle, CUtlMap<uint32, UniformShadow_t> >
-		m_ProgramUniformShadows;
-	CUtlMap<ShaderProgramHandle, CUtlMap<uint32, BoundUniform_t> >
-		m_ProgramUniformBuffers;
-	CUtlMap<TextureHandle, TextureResource_t, 1024> m_TextureResources;
-	CUtlMap<RenderTargetHandle, RenderTargetResource_t> m_RenderTargetResources;
+	CUtlHandleTable<TextureResource_t, TextureHandle> m_TextureResources;
+	CUtlHandleTable<RenderTargetResource_t, RenderTargetHandle>
+		m_RenderTargetResources;
 
 	gcmSurface m_MultisampleSurface;
 	Viewport_t m_Viewport;

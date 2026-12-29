@@ -279,13 +279,13 @@ void CGLRenderer::Shutdown()
 
 		if (m_StagingVertexBuffer[i].m_hBuffer)
 		{
-			m_BufferResources.Remove(m_StagingVertexBuffer[i].m_hBuffer);
+			m_BufferResources.RemoveHandle(m_StagingVertexBuffer[i].m_hBuffer);
 			m_StagingVertexBuffer[i].m_hBuffer = 0;
 		}
 
 		if (m_StagingIndexBuffer[i].m_hBuffer)
 		{
-			m_BufferResources.Remove(m_StagingIndexBuffer[i].m_hBuffer);
+			m_BufferResources.RemoveHandle(m_StagingIndexBuffer[i].m_hBuffer);
 			m_StagingIndexBuffer[i].m_hBuffer = 0;
 		}
 	}
@@ -308,6 +308,8 @@ void CGLRenderer::Shutdown()
 		}
 	}
 	m_TextureResources.RemoveAll();
+
+	ClearShaderCache();
 
 	for (int32 i = m_ProgramResources.FirstInorder();
 		m_ProgramResources.IsValidIndex(i);
@@ -337,7 +339,6 @@ void CGLRenderer::Shutdown()
 	m_IsIntermediateActive = false;
 	DestroyMultisampleTarget();
 
-	m_ProgramUniformBuffers.RemoveAll();
 
 	for (int32 i = m_BufferResources.FirstInorder();
 		m_BufferResources.IsValidIndex(i);
@@ -372,8 +373,6 @@ void CGLRenderer::Shutdown()
 	m_TextureBytes = 0;
 	m_RenderTargetBytes = 0;
 	m_MultisampleBytes = 0;
-
-	ClearShaderCache();
 }
 
 void CGLRenderer::SetEnvironment()
@@ -564,7 +563,7 @@ RenderTargetHandle CGLRenderer::CreateRenderTarget(
 		colorFormat != TextureFormat_t::Depth24Stencil8)
 	{
 		hColorTexture = CreateTexture2D(width, height, colorFormat, GCMGL_NULL);
-		const int32 colorIndex = m_TextureResources.Find(hColorTexture);
+		const int32 colorIndex = (m_TextureResources.IsHandleValid(hColorTexture) ? m_TextureResources.GetIndexFromHandle(hColorTexture) : m_TextureResources.InvalidIndex());
 		if (colorIndex != m_TextureResources.InvalidIndex())
 		{
 			const TextureResource_t& colorTextureResource = m_TextureResources.Element(
@@ -585,7 +584,7 @@ RenderTargetHandle CGLRenderer::CreateRenderTarget(
 		depthFormat == TextureFormat_t::Depth24Stencil8)
 	{
 		hDepthTexture = CreateTexture2D(width, height, depthFormat, GCMGL_NULL);
-		const int32 depthIndex = m_TextureResources.Find(hDepthTexture);
+		const int32 depthIndex = (m_TextureResources.IsHandleValid(hDepthTexture) ? m_TextureResources.GetIndexFromHandle(hDepthTexture) : m_TextureResources.InvalidIndex());
 		if (depthIndex != m_TextureResources.InvalidIndex())
 		{
 			const TextureResource_t& depthTextureResource = m_TextureResources.Element(
@@ -635,7 +634,7 @@ RenderTargetHandle CGLRenderer::CreateRenderTarget(
 	uint64 renderTargetSize = 0;
 	if (hColorTexture != 0)
 	{
-		const int32 colorIndex = m_TextureResources.Find(hColorTexture);
+		const int32 colorIndex = (m_TextureResources.IsHandleValid(hColorTexture) ? m_TextureResources.GetIndexFromHandle(hColorTexture) : m_TextureResources.InvalidIndex());
 		if (colorIndex != m_TextureResources.InvalidIndex())
 		{
 			TextureResource_t& colorTextureResource =
@@ -654,7 +653,7 @@ RenderTargetHandle CGLRenderer::CreateRenderTarget(
 
 	if (hDepthTexture != 0)
 	{
-		const int32 depthIndex = m_TextureResources.Find(hDepthTexture);
+		const int32 depthIndex = (m_TextureResources.IsHandleValid(hDepthTexture) ? m_TextureResources.GetIndexFromHandle(hDepthTexture) : m_TextureResources.InvalidIndex());
 		if (depthIndex != m_TextureResources.InvalidIndex())
 		{
 			TextureResource_t& depthTextureResource =
@@ -681,7 +680,6 @@ RenderTargetHandle CGLRenderer::CreateRenderTarget(
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-	RenderTargetHandle hRenderTarget = AllocHandle();
 	RenderTargetResource_t renderTargetResource;
 	renderTargetResource.m_hFramebuffer = hFramebuffer;
 	renderTargetResource.m_hColorTexture = hColorTexture;
@@ -690,9 +688,11 @@ RenderTargetHandle CGLRenderer::CreateRenderTarget(
 	renderTargetResource.m_Height = height;
 	renderTargetResource.m_IsCubemap = false;
 	renderTargetResource.m_Size = renderTargetSize;
-	if (m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource) == -1)
+	RenderTargetHandle hRenderTarget = m_RenderTargetResources.AddHandle(
+		renderTargetResource);
+	if (hRenderTarget == 0)
 	{
-		Error("[CGLRenderer] Render target resource map is full\n");
+		Error("[CGLRenderer] Render target resource table is full\n");
 
 		glDeleteFramebuffers(1, &hFramebuffer);
 		if (hColorTexture != 0)
@@ -727,7 +727,7 @@ RenderTargetHandle CGLRenderer::CreateRenderTargetCube(
 		colorFormat != TextureFormat_t::Depth24Stencil8)
 	{
 		hColorTexture = CreateTextureCube(size, colorFormat, GCMGL_NULL);
-		const int32 colorIndex = m_TextureResources.Find(hColorTexture);
+		const int32 colorIndex = (m_TextureResources.IsHandleValid(hColorTexture) ? m_TextureResources.GetIndexFromHandle(hColorTexture) : m_TextureResources.InvalidIndex());
 		if (colorIndex != m_TextureResources.InvalidIndex())
 		{
 			const TextureResource_t& colorTextureResource = m_TextureResources.Element(
@@ -748,7 +748,7 @@ RenderTargetHandle CGLRenderer::CreateRenderTargetCube(
 		depthFormat == TextureFormat_t::Depth24Stencil8)
 	{
 		hDepthTexture = CreateTextureCube(size, depthFormat, GCMGL_NULL);
-		const int32 depthIndex = m_TextureResources.Find(hDepthTexture);
+		const int32 depthIndex = (m_TextureResources.IsHandleValid(hDepthTexture) ? m_TextureResources.GetIndexFromHandle(hDepthTexture) : m_TextureResources.InvalidIndex());
 		if (depthIndex != m_TextureResources.InvalidIndex())
 		{
 			const TextureResource_t& depthTextureResource = m_TextureResources.Element(
@@ -798,7 +798,7 @@ RenderTargetHandle CGLRenderer::CreateRenderTargetCube(
 	uint64 renderTargetSize = 0;
 	if (hColorTexture != 0)
 	{
-		const int32 colorIndex = m_TextureResources.Find(hColorTexture);
+		const int32 colorIndex = (m_TextureResources.IsHandleValid(hColorTexture) ? m_TextureResources.GetIndexFromHandle(hColorTexture) : m_TextureResources.InvalidIndex());
 		if (colorIndex != m_TextureResources.InvalidIndex())
 		{
 			TextureResource_t& colorTextureResource =
@@ -817,7 +817,7 @@ RenderTargetHandle CGLRenderer::CreateRenderTargetCube(
 
 	if (hDepthTexture != 0)
 	{
-		const int32 depthIndex = m_TextureResources.Find(hDepthTexture);
+		const int32 depthIndex = (m_TextureResources.IsHandleValid(hDepthTexture) ? m_TextureResources.GetIndexFromHandle(hDepthTexture) : m_TextureResources.InvalidIndex());
 		if (depthIndex != m_TextureResources.InvalidIndex())
 		{
 			TextureResource_t& depthTextureResource =
@@ -844,7 +844,6 @@ RenderTargetHandle CGLRenderer::CreateRenderTargetCube(
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-	RenderTargetHandle hRenderTarget = AllocHandle();
 	RenderTargetResource_t renderTargetResource;
 	renderTargetResource.m_hFramebuffer = hFramebuffer;
 	renderTargetResource.m_hColorTexture = hColorTexture;
@@ -853,9 +852,11 @@ RenderTargetHandle CGLRenderer::CreateRenderTargetCube(
 	renderTargetResource.m_Height = size;
 	renderTargetResource.m_IsCubemap = true;
 	renderTargetResource.m_Size = renderTargetSize;
-	if (m_RenderTargetResources.Insert(hRenderTarget, renderTargetResource) == -1)
+	RenderTargetHandle hRenderTarget = m_RenderTargetResources.AddHandle(
+		renderTargetResource);
+	if (hRenderTarget == 0)
 	{
-		Error("[CGLRenderer] Render target resource map is full\n");
+		Error("[CGLRenderer] Render target resource table is full\n");
 
 		glDeleteFramebuffers(1, &hFramebuffer);
 		if (hColorTexture != 0)
@@ -876,7 +877,7 @@ RenderTargetHandle CGLRenderer::CreateRenderTargetCube(
 
 void CGLRenderer::DestroyRenderTarget(RenderTargetHandle hRenderTarget)
 {
-	const int32 index = m_RenderTargetResources.Find(hRenderTarget);
+	const int32 index = (m_RenderTargetResources.IsHandleValid(hRenderTarget) ? m_RenderTargetResources.GetIndexFromHandle(hRenderTarget) : m_RenderTargetResources.InvalidIndex());
 	if (index != m_RenderTargetResources.InvalidIndex())
 	{
 		const RenderTargetResource_t& renderTargetResource =
@@ -896,7 +897,7 @@ void CGLRenderer::DestroyRenderTarget(RenderTargetHandle hRenderTarget)
 		{
 			DestroyTexture(renderTargetResource.m_hDepthTexture);
 		}
-		m_RenderTargetResources.RemoveAt(index);
+		m_RenderTargetResources.RemoveHandle(hRenderTarget);
 	}
 }
 
@@ -928,7 +929,7 @@ void CGLRenderer::SetRenderTarget(
 		return;
 	}
 
-	const int32 index = m_RenderTargetResources.Find(hRenderTarget);
+	const int32 index = (m_RenderTargetResources.IsHandleValid(hRenderTarget) ? m_RenderTargetResources.GetIndexFromHandle(hRenderTarget) : m_RenderTargetResources.InvalidIndex());
 	if (index != m_RenderTargetResources.InvalidIndex())
 	{
 		const RenderTargetResource_t& renderTargetResource =
@@ -939,8 +940,9 @@ void CGLRenderer::SetRenderTarget(
 		{
 			if (renderTargetResource.m_hColorTexture != 0)
 			{
-				const int32 colorIndex = m_TextureResources.Find(
-					renderTargetResource.m_hColorTexture);
+				const int32 colorIndex = (m_TextureResources.IsHandleValid(
+					renderTargetResource.m_hColorTexture) ? m_TextureResources.GetIndexFromHandle(
+					renderTargetResource.m_hColorTexture) : m_TextureResources.InvalidIndex());
 				if (colorIndex != m_TextureResources.InvalidIndex())
 				{
 					glFramebufferTexture2D(
@@ -953,8 +955,9 @@ void CGLRenderer::SetRenderTarget(
 			}
 			if (renderTargetResource.m_hDepthTexture != 0)
 			{
-				const int32 depthIndex = m_TextureResources.Find(
-					renderTargetResource.m_hDepthTexture);
+				const int32 depthIndex = (m_TextureResources.IsHandleValid(
+					renderTargetResource.m_hDepthTexture) ? m_TextureResources.GetIndexFromHandle(
+					renderTargetResource.m_hDepthTexture) : m_TextureResources.InvalidIndex());
 				if (depthIndex != m_TextureResources.InvalidIndex())
 				{
 					const TextureResource_t& depthResource = m_TextureResources.Element(
@@ -992,7 +995,7 @@ void CGLRenderer::SetRenderTarget(
 TextureHandle CGLRenderer::GetRenderTargetColorTexture(
 	RenderTargetHandle hRenderTarget) const
 {
-	const int32 index = m_RenderTargetResources.Find(hRenderTarget);
+	const int32 index = (m_RenderTargetResources.IsHandleValid(hRenderTarget) ? m_RenderTargetResources.GetIndexFromHandle(hRenderTarget) : m_RenderTargetResources.InvalidIndex());
 	if (index != m_RenderTargetResources.InvalidIndex())
 	{
 		return m_RenderTargetResources.Element(index).m_hColorTexture;
@@ -1004,7 +1007,7 @@ TextureHandle CGLRenderer::GetRenderTargetColorTexture(
 TextureHandle CGLRenderer::GetRenderTargetDepthTexture(
 	RenderTargetHandle hRenderTarget) const
 {
-	const int32 index = m_RenderTargetResources.Find(hRenderTarget);
+	const int32 index = (m_RenderTargetResources.IsHandleValid(hRenderTarget) ? m_RenderTargetResources.GetIndexFromHandle(hRenderTarget) : m_RenderTargetResources.InvalidIndex());
 	if (index != m_RenderTargetResources.InvalidIndex())
 	{
 		return m_RenderTargetResources.Element(index).m_hDepthTexture;
@@ -1048,7 +1051,7 @@ bool CGLRenderer::BeginIntermediateTarget()
 				? TextureFormat_t::RGBA8
 				: TextureFormat_t::Depth24Stencil8);
 
-		const int32 index = m_RenderTargetResources.Find(m_hIntermediateTarget);
+		const int32 index = (m_RenderTargetResources.IsHandleValid(m_hIntermediateTarget) ? m_RenderTargetResources.GetIndexFromHandle(m_hIntermediateTarget) : m_RenderTargetResources.InvalidIndex());
 		glBindFramebuffer(
 			GL_FRAMEBUFFER,
 			m_RenderTargetResources.Element(index).m_hFramebuffer);
@@ -1062,8 +1065,10 @@ bool CGLRenderer::BeginIntermediateTarget()
 		}
 		else
 		{
-			const int32 colorIndex = m_TextureResources.Find(
-				GetIntermediateColorTexture());
+			const TextureHandle hColor = GetIntermediateColorTexture();
+			const int32 colorIndex = m_TextureResources.IsHandleValid(hColor)
+				? m_TextureResources.GetIndexFromHandle(hColor)
+				: m_TextureResources.InvalidIndex();
 			glBindTexture(
 				GL_TEXTURE_2D,
 				m_TextureResources.Element(colorIndex).m_hID);
@@ -1090,7 +1095,7 @@ void CGLRenderer::EndIntermediateTarget()
 
 	if (m_hMultisampleFramebuffer != 0)
 	{
-		const int32 index = m_RenderTargetResources.Find(m_hIntermediateTarget);
+		const int32 index = (m_RenderTargetResources.IsHandleValid(m_hIntermediateTarget) ? m_RenderTargetResources.GetIndexFromHandle(m_hIntermediateTarget) : m_RenderTargetResources.InvalidIndex());
 		const GLint width = GLint(m_IntermediateWidth);
 		const GLint height = GLint(m_IntermediateHeight);
 
@@ -1124,7 +1129,7 @@ TextureHandle CGLRenderer::GetIntermediateColorTexture() const
 
 void CGLRenderer::BlitIntermediateTarget()
 {
-	const int32 index = m_RenderTargetResources.Find(m_hIntermediateTarget);
+	const int32 index = (m_RenderTargetResources.IsHandleValid(m_hIntermediateTarget) ? m_RenderTargetResources.GetIndexFromHandle(m_hIntermediateTarget) : m_RenderTargetResources.InvalidIndex());
 	if (index == m_RenderTargetResources.InvalidIndex() || m_IsIntermediateActive)
 	{
 		return;
@@ -1245,7 +1250,6 @@ BufferHandle CGLRenderer::CreateVertexBuffer(
 		pPtr,
 		usage == BufferUsage_t::Static ? GL_STATIC_DRAW : GL_DYNAMIC_DRAW);
 
-	const BufferHandle hBuffer = AllocHandle();
 	const BufferResource_t bufferResource = {
 		size,
 		pPtr,
@@ -1254,9 +1258,10 @@ BufferHandle CGLRenderer::CreateVertexBuffer(
 		true,
 		false
 	};
-	if (m_BufferResources.Insert(hBuffer, bufferResource) == -1)
+	const BufferHandle hBuffer = m_BufferResources.AddHandle(bufferResource);
+	if (hBuffer == 0)
 	{
-		Error("[CGLRenderer] Buffer resource map is full\n");
+		Error("[CGLRenderer] Buffer resource table is full\n");
 
 		glDeleteBuffers(1, &id);
 		CUtlMemory::AlignedFree(pPtr);
@@ -1301,7 +1306,6 @@ BufferHandle CGLRenderer::CreateIndexBuffer(
 		pPtr,
 		usage == BufferUsage_t::Static ? GL_STATIC_DRAW : GL_DYNAMIC_DRAW);
 
-	const BufferHandle hBuffer = AllocHandle();
 	const BufferResource_t bufferResource = {
 		size,
 		pPtr,
@@ -1311,9 +1315,10 @@ BufferHandle CGLRenderer::CreateIndexBuffer(
 		false,
 		format
 	};
-	if (m_BufferResources.Insert(hBuffer, bufferResource) == -1)
+	const BufferHandle hBuffer = m_BufferResources.AddHandle(bufferResource);
+	if (hBuffer == 0)
 	{
-		Error("[CGLRenderer] Buffer resource map is full\n");
+		Error("[CGLRenderer] Buffer resource table is full\n");
 
 		glDeleteBuffers(1, &id);
 		CUtlMemory::AlignedFree(pPtr);
@@ -1349,18 +1354,18 @@ BufferHandle CGLRenderer::CreateConstantBuffer(
 		GCMGL_NULL,
 		usage == BufferUsage_t::Static ? GL_STATIC_DRAW : GL_DYNAMIC_DRAW);
 
-	const BufferHandle hBuffer = AllocHandle();
 	const BufferResource_t bufferResource = {
 		size,
 		pPtr,
 		id,
 		GL_UNIFORM_BUFFER,
 		false,
-		false
+		true
 	};
-	if (m_BufferResources.Insert(hBuffer, bufferResource) == -1)
+	const BufferHandle hBuffer = m_BufferResources.AddHandle(bufferResource);
+	if (hBuffer == 0)
 	{
-		Error("[CGLRenderer] Buffer resource map is full\n");
+		Error("[CGLRenderer] Buffer resource table is full\n");
 
 		glDeleteBuffers(1, &id);
 		CUtlMemory::Free(pPtr);
@@ -1379,7 +1384,7 @@ void CGLRenderer::UpdateBuffer(
 	uint64 size,
 	uint64 offset)
 {
-	int32 bufferIndex = m_BufferResources.Find(hBuffer);
+	int32 bufferIndex = (m_BufferResources.IsHandleValid(hBuffer) ? m_BufferResources.GetIndexFromHandle(hBuffer) : m_BufferResources.InvalidIndex());
 	if (bufferIndex == m_BufferResources.InvalidIndex())
 	{
 		Warning("[CGLRenderer] Invalid buffer handle: %d\n", hBuffer);
@@ -1419,7 +1424,7 @@ void CGLRenderer::UpdateBuffer(
 
 void CGLRenderer::DestroyBuffer(BufferHandle hBuffer)
 {
-	int32 bufferIndex = m_BufferResources.Find(hBuffer);
+	int32 bufferIndex = (m_BufferResources.IsHandleValid(hBuffer) ? m_BufferResources.GetIndexFromHandle(hBuffer) : m_BufferResources.InvalidIndex());
 	if (bufferIndex == m_BufferResources.InvalidIndex())
 	{
 		Warning("[CGLRenderer] Invalid buffer handle: %d\n", hBuffer);
@@ -1452,12 +1457,12 @@ void CGLRenderer::DestroyBuffer(BufferHandle hBuffer)
 		}
 	}
 
-	m_BufferResources.RemoveAt(bufferIndex);
+	m_BufferResources.RemoveHandle(hBuffer);
 }
 
 void* CGLRenderer::MapBuffer(BufferHandle hBuffer)
 {
-	int32 bufferIndex = m_BufferResources.Find(hBuffer);
+	int32 bufferIndex = (m_BufferResources.IsHandleValid(hBuffer) ? m_BufferResources.GetIndexFromHandle(hBuffer) : m_BufferResources.InvalidIndex());
 	if (bufferIndex == m_BufferResources.InvalidIndex())
 	{
 		Warning("[CGLRenderer] Invalid buffer handle: %d\n", hBuffer);
@@ -1470,7 +1475,7 @@ void* CGLRenderer::MapBuffer(BufferHandle hBuffer)
 
 void CGLRenderer::UnmapBuffer(BufferHandle hBuffer)
 {
-	int32 bufferIndex = m_BufferResources.Find(hBuffer);
+	int32 bufferIndex = (m_BufferResources.IsHandleValid(hBuffer) ? m_BufferResources.GetIndexFromHandle(hBuffer) : m_BufferResources.InvalidIndex());
 	if (bufferIndex == m_BufferResources.InvalidIndex())
 	{
 		Warning("[CGLRenderer] Invalid buffer handle: %d\n", hBuffer);
@@ -1561,7 +1566,6 @@ ShaderProgramHandle CGLRenderer::CreateShaderProgram(
 	glDetachShader(glProgram, fragmentShader);
 	glDeleteShader(fragmentShader);
 
-	const ShaderProgramHandle hProgram = AllocHandle();
 	ProgramResource_t programResource;
 	programResource.m_hID = glProgram;
 
@@ -1635,7 +1639,12 @@ ShaderProgramHandle CGLRenderer::CreateShaderProgram(
 		}
 	}
 
-	m_ProgramResources.Insert(hProgram, programResource);
+	const ShaderProgramHandle hProgram = m_ProgramResources.AddHandle(
+		programResource);
+	if (hProgram == 0)
+	{
+		glDeleteProgram(glProgram);
+	}
 
 	return hProgram;
 }
@@ -1650,17 +1659,18 @@ bool CGLRenderer::HasShaderProgram(const CFixedString& shaderName) const
 
 void CGLRenderer::DestroyShaderProgram(ShaderProgramHandle hProgram)
 {
-	int32 programIndex = m_ProgramResources.Find(hProgram);
-	if (programIndex == m_ProgramResources.InvalidIndex())
+	ProgramResource_t* pProgram = m_ProgramResources.GetHandle(hProgram);
+	if (!pProgram)
 	{
-		Warning("[CGLRenderer] Invalid shader program handle: %d\n", hProgram);
+		Warning("[CGLRenderer] Invalid shader program handle: %u\n", hProgram);
 
 		return;
 	}
 
-	glDeleteProgram(m_ProgramResources.Element(programIndex).m_hID);
+	glDeleteProgram(pProgram->m_hID);
 
-	m_ProgramResources.RemoveAt(programIndex);
+	InvalidateProgramUniformLayouts(hProgram);
+	m_ProgramResources.RemoveHandle(hProgram);
 }
 
 TextureHandle CGLRenderer::CreateTexture2D(
@@ -1778,7 +1788,6 @@ TextureHandle CGLRenderer::CreateTexture2D(
 	const uint64 textureSize = GetUploadedTextureByteSize(
 		format, width, height, textureMipCount, 1);
 
-	const TextureHandle hTexture = AllocHandle();
 	const TextureResource_t textureResource = {
 		textureSize,
 		id,
@@ -1790,9 +1799,10 @@ TextureHandle CGLRenderer::CreateTexture2D(
 		false,
 		false
 	};
-	if (m_TextureResources.Insert(hTexture, textureResource) == -1)
+	const TextureHandle hTexture = m_TextureResources.AddHandle(textureResource);
+	if (hTexture == 0)
 	{
-		Error("[CGLRenderer] Texture resource map is full\n");
+		Error("[CGLRenderer] Texture resource table is full\n");
 
 		glDeleteTextures(1, &id);
 
@@ -1931,7 +1941,6 @@ TextureHandle CGLRenderer::CreateTextureCube(
 	const uint64 textureSize = GetUploadedTextureByteSize(
 		format, size, size, textureMipCount, 6);
 
-	const TextureHandle hTexture = AllocHandle();
 	const TextureResource_t textureResource = {
 		textureSize,
 		id,
@@ -1943,9 +1952,10 @@ TextureHandle CGLRenderer::CreateTextureCube(
 		!isDepth,
 		false
 	};
-	if (m_TextureResources.Insert(hTexture, textureResource) == -1)
+	const TextureHandle hTexture = m_TextureResources.AddHandle(textureResource);
+	if (hTexture == 0)
 	{
-		Error("[CGLRenderer] Texture resource map is full\n");
+		Error("[CGLRenderer] Texture resource table is full\n");
 
 		glDeleteTextures(1, &id);
 
@@ -2073,7 +2083,6 @@ TextureHandle CGLRenderer::CreateTexture(
 	const uint64 textureSize =
 		uint64(CTextureLayout::GetTextureFaceByteSize(desc)) * faceCount;
 
-	const TextureHandle hTexture = AllocHandle();
 	const TextureResource_t textureResource = {
 		textureSize,
 		id,
@@ -2085,9 +2094,10 @@ TextureHandle CGLRenderer::CreateTexture(
 		isCube,
 		false
 	};
-	if (m_TextureResources.Insert(hTexture, textureResource) == -1)
+	const TextureHandle hTexture = m_TextureResources.AddHandle(textureResource);
+	if (hTexture == 0)
 	{
-		Error("[CGLRenderer] Texture resource map is full\n");
+		Error("[CGLRenderer] Texture resource table is full\n");
 
 		glDeleteTextures(1, &id);
 
@@ -2110,7 +2120,7 @@ void CGLRenderer::SetTexture(
 		return;
 	}
 
-	int32 textureIndex = m_TextureResources.Find(hTexture);
+	int32 textureIndex = (m_TextureResources.IsHandleValid(hTexture) ? m_TextureResources.GetIndexFromHandle(hTexture) : m_TextureResources.InvalidIndex());
 	if (textureIndex == m_TextureResources.InvalidIndex())
 	{
 		Warning("[CGLRenderer] Invalid texture handle: %d\n", hTexture);
@@ -2150,7 +2160,7 @@ void CGLRenderer::SetTextureCompareMode(
 	TextureHandle hTexture,
 	TextureCompareMode_t::Enum compareMode)
 {
-	int32 textureIndex = m_TextureResources.Find(hTexture);
+	int32 textureIndex = (m_TextureResources.IsHandleValid(hTexture) ? m_TextureResources.GetIndexFromHandle(hTexture) : m_TextureResources.InvalidIndex());
 	if (textureIndex == m_TextureResources.InvalidIndex())
 	{
 		Warning("[CGLRenderer] Invalid texture handle: %d\n", hTexture);
@@ -2185,7 +2195,7 @@ void CGLRenderer::SetTextureAnisoLevel(
 	TextureHandle hTexture,
 	uint32 anisoLevel)
 {
-	int32 textureIndex = m_TextureResources.Find(hTexture);
+	int32 textureIndex = (m_TextureResources.IsHandleValid(hTexture) ? m_TextureResources.GetIndexFromHandle(hTexture) : m_TextureResources.InvalidIndex());
 	if (textureIndex == m_TextureResources.InvalidIndex())
 	{
 		Warning("[CGLRenderer] Invalid texture handle: %d\n", hTexture);
@@ -2228,7 +2238,7 @@ void CGLRenderer::UpdateTexture(
 	const void* pData,
 	uint32 mipLevel)
 {
-	int32 textureIndex = m_TextureResources.Find(hTexture);
+	int32 textureIndex = (m_TextureResources.IsHandleValid(hTexture) ? m_TextureResources.GetIndexFromHandle(hTexture) : m_TextureResources.InvalidIndex());
 	if (textureIndex == m_TextureResources.InvalidIndex())
 	{
 		Warning("[CGLRenderer] Invalid texture handle: %d\n", hTexture);
@@ -2332,7 +2342,7 @@ void CGLRenderer::UpdateTexture(
 
 void CGLRenderer::DestroyTexture(TextureHandle hTexture)
 {
-	int32 textureIndex = m_TextureResources.Find(hTexture);
+	int32 textureIndex = (m_TextureResources.IsHandleValid(hTexture) ? m_TextureResources.GetIndexFromHandle(hTexture) : m_TextureResources.InvalidIndex());
 	if (textureIndex == m_TextureResources.InvalidIndex())
 	{
 		Warning("[CGLRenderer] Invalid texture handle: %d\n", hTexture);
@@ -2356,7 +2366,7 @@ void CGLRenderer::DestroyTexture(TextureHandle hTexture)
 		glDeleteTextures(1, &id);
 	}
 
-	m_TextureResources.RemoveAt(textureIndex);
+	m_TextureResources.RemoveHandle(hTexture);
 }
 
 void CGLRenderer::SetConstantBuffer(
@@ -2367,7 +2377,7 @@ void CGLRenderer::SetConstantBuffer(
 {
 	if (hBuffer == 0) return;
 
-	int32 bufferIndex = m_BufferResources.Find(hBuffer);
+	int32 bufferIndex = (m_BufferResources.IsHandleValid(hBuffer) ? m_BufferResources.GetIndexFromHandle(hBuffer) : m_BufferResources.InvalidIndex());
 	if (bufferIndex == m_BufferResources.InvalidIndex())
 	{
 		Warning("[CGLRenderer] Invalid buffer handle: %d\n", hBuffer);
@@ -2375,15 +2385,17 @@ void CGLRenderer::SetConstantBuffer(
 		return;
 	}
 
-	int32 layoutIndex = m_UniformBlockLayouts.Find(hLayout);
-	if (layoutIndex == m_UniformBlockLayouts.InvalidIndex())
+	const UniformBlockLayout_t* pLayout = m_UniformBlockLayouts.GetHandle(hLayout);
+	if (!pLayout)
 	{
-		Warning("[CGLRenderer] Invalid uniform layout handle: %d\n", hLayout);
+		Warning("[CGLRenderer] Invalid uniform layout handle: %u\n", hLayout);
 
 		return;
 	}
 
-	if (m_PipelineState.m_hShaderProgram == 0)
+	ProgramResource_t* pProgram = m_ProgramResources.GetHandle(
+		m_PipelineState.m_hShaderProgram);
+	if (!pProgram)
 	{
 		Warning("[CGLRenderer] Invalid shader program bound\n");
 
@@ -2391,12 +2403,10 @@ void CGLRenderer::SetConstantBuffer(
 	}
 
 	CUtlMap<uint32, BoundUniform_t>& boundUniforms =
-		m_ProgramUniformBuffers[m_PipelineState.m_hShaderProgram];
+		pProgram->m_UniformBuffers;
 	if (boundUniforms.Find(hLayout) == boundUniforms.InvalidIndex())
 	{
-		UnbindOverlappingUniforms(
-			boundUniforms,
-			m_UniformBlockLayouts.Element(layoutIndex));
+		UnbindOverlappingUniforms(boundUniforms, *pLayout);
 	}
 
 	BoundUniform_t& boundUniform = boundUniforms[hLayout];
@@ -2421,14 +2431,14 @@ void CGLRenderer::UnbindOverlappingUniforms(
 			i = boundUniforms.NextInorder(i))
 		{
 			const uint32 hOtherLayout = boundUniforms.Key(i);
-			int32 otherLayoutIndex = m_UniformBlockLayouts.Find(hOtherLayout);
-			if (otherLayoutIndex == m_UniformBlockLayouts.InvalidIndex())
+			const UniformBlockLayout_t* pOtherLayout =
+				m_UniformBlockLayouts.GetHandle(hOtherLayout);
+			if (!pOtherLayout)
 			{
 				continue;
 			}
 
-			if (m_UniformBlockLayouts.Element(otherLayoutIndex).m_Binding ==
-				layout.m_Binding)
+			if (pOtherLayout->m_Binding == layout.m_Binding)
 			{
 				boundUniforms.Remove(hOtherLayout);
 				hasRemoved = true;
@@ -2443,7 +2453,7 @@ int32 CGLRenderer::GetUniformBlockBinding(
 	ShaderProgramHandle hProgram,
 	const char* pBlockName)
 {
-	int32 programIndex = m_ProgramResources.Find(hProgram);
+	int32 programIndex = (m_ProgramResources.IsHandleValid(hProgram) ? m_ProgramResources.GetIndexFromHandle(hProgram) : m_ProgramResources.InvalidIndex());
 	if (programIndex == m_ProgramResources.InvalidIndex())
 	{
 		return -1;
@@ -2534,24 +2544,21 @@ void CGLRenderer::ApplyVertexConstants(ShaderProgramHandle hProgram)
 		return;
 	}
 
-	int32 uniformsIndex = m_ProgramUniformBuffers.Find(hProgram);
-	if (uniformsIndex == m_ProgramUniformBuffers.InvalidIndex())
+	ProgramResource_t* pProgram = m_ProgramResources.GetHandle(hProgram);
+	if (!pProgram)
 	{
-		return;
-	}
-
-	int32 programIndex = m_ProgramResources.Find(hProgram);
-	if (programIndex == m_ProgramResources.InvalidIndex())
-	{
-		Warning("[CGLRenderer] Invalid shader program handle: %d\n", hProgram);
+		Warning("[CGLRenderer] Invalid shader program handle: %u\n", hProgram);
 
 		return;
 	}
 
-	CUtlMap<uint32, BoundUniform_t>& uniforms = m_ProgramUniformBuffers.Element(
-		uniformsIndex);
-	ProgramResource_t& programResource = m_ProgramResources.Element(
-		programIndex);
+	CUtlMap<uint32, BoundUniform_t>& uniforms = pProgram->m_UniformBuffers;
+	if (uniforms.Count() == 0)
+	{
+		return;
+	}
+
+	ProgramResource_t& programResource = *pProgram;
 	if (programResource.m_UniformBlockIndices.Count() == 0)
 	{
 		GLint numBlocks = 0;
@@ -2582,10 +2589,10 @@ void CGLRenderer::ApplyVertexConstants(ShaderProgramHandle hProgram)
 		if (!(boundUniform.m_Stage & ShaderStageVertex)) continue;
 
 		uint32 hLayout = uniforms.Key(uniformIndex);
-		int32 layoutIndex = m_UniformBlockLayouts.Find(hLayout);
+		int32 layoutIndex = (m_UniformBlockLayouts.IsHandleValid(hLayout) ? m_UniformBlockLayouts.GetIndexFromHandle(hLayout) : m_UniformBlockLayouts.InvalidIndex());
 		if (layoutIndex == m_UniformBlockLayouts.InvalidIndex()) continue;
 
-		int32 bufferIndex = m_BufferResources.Find(boundUniform.m_hBuffer);
+		int32 bufferIndex = (m_BufferResources.IsHandleValid(boundUniform.m_hBuffer) ? m_BufferResources.GetIndexFromHandle(boundUniform.m_hBuffer) : m_BufferResources.InvalidIndex());
 		if (bufferIndex == m_BufferResources.InvalidIndex()) continue;
 
 		const UniformBlockLayout_t& uniformLayout = m_UniformBlockLayouts.Element(
@@ -2620,24 +2627,21 @@ void CGLRenderer::ApplyFragmentConstants(ShaderProgramHandle hProgram)
 		return;
 	}
 
-	int32 uniformsIndex = m_ProgramUniformBuffers.Find(hProgram);
-	if (uniformsIndex == m_ProgramUniformBuffers.InvalidIndex())
+	ProgramResource_t* pProgram = m_ProgramResources.GetHandle(hProgram);
+	if (!pProgram)
 	{
-		return;
-	}
-
-	int32 programIndex = m_ProgramResources.Find(hProgram);
-	if (programIndex == m_ProgramResources.InvalidIndex())
-	{
-		Warning("[CGLRenderer] Invalid shader program handle: %d\n", hProgram);
+		Warning("[CGLRenderer] Invalid shader program handle: %u\n", hProgram);
 
 		return;
 	}
 
-	CUtlMap<uint32, BoundUniform_t>& uniforms = m_ProgramUniformBuffers.Element(
-		uniformsIndex);
-	ProgramResource_t& programResource = m_ProgramResources.Element(
-		programIndex);
+	CUtlMap<uint32, BoundUniform_t>& uniforms = pProgram->m_UniformBuffers;
+	if (uniforms.Count() == 0)
+	{
+		return;
+	}
+
+	ProgramResource_t& programResource = *pProgram;
 	if (programResource.m_UniformBlockIndices.Count() == 0)
 	{
 		GLint numBlocks = 0;
@@ -2665,10 +2669,10 @@ void CGLRenderer::ApplyFragmentConstants(ShaderProgramHandle hProgram)
 		if (!(boundUniform.m_Stage & ShaderStageFragment)) continue;
 
 		uint32 hLayout = uniforms.Key(uniformIndex);
-		int32 layoutIndex = m_UniformBlockLayouts.Find(hLayout);
+		int32 layoutIndex = (m_UniformBlockLayouts.IsHandleValid(hLayout) ? m_UniformBlockLayouts.GetIndexFromHandle(hLayout) : m_UniformBlockLayouts.InvalidIndex());
 		if (layoutIndex == m_UniformBlockLayouts.InvalidIndex()) continue;
 
-		int32 bufferIndex = m_BufferResources.Find(boundUniform.m_hBuffer);
+		int32 bufferIndex = (m_BufferResources.IsHandleValid(boundUniform.m_hBuffer) ? m_BufferResources.GetIndexFromHandle(boundUniform.m_hBuffer) : m_BufferResources.InvalidIndex());
 		if (bufferIndex == m_BufferResources.InvalidIndex()) continue;
 
 		const UniformBlockLayout_t& uniformLayout = m_UniformBlockLayouts.Element(
@@ -2753,8 +2757,9 @@ void CGLRenderer::DrawIndexed(
 		}
 	}
 
-	int32 indexBufferIndex = m_BufferResources.Find(
-		m_PipelineState.m_hIndexBuffer);
+	int32 indexBufferIndex = (m_BufferResources.IsHandleValid(
+		m_PipelineState.m_hIndexBuffer) ? m_BufferResources.GetIndexFromHandle(
+		m_PipelineState.m_hIndexBuffer) : m_BufferResources.InvalidIndex());
 	if (indexBufferIndex == m_BufferResources.InvalidIndex())
 	{
 		Warning(
@@ -2809,8 +2814,9 @@ void CGLRenderer::DrawIndexedInstanced(
 		return;
 	}
 
-	int32 indexBufferIndex = m_BufferResources.Find(
-		m_PipelineState.m_hIndexBuffer);
+	int32 indexBufferIndex = (m_BufferResources.IsHandleValid(
+		m_PipelineState.m_hIndexBuffer) ? m_BufferResources.GetIndexFromHandle(
+		m_PipelineState.m_hIndexBuffer) : m_BufferResources.InvalidIndex());
 	if (indexBufferIndex == m_BufferResources.InvalidIndex())
 	{
 		Warning(
@@ -2820,7 +2826,7 @@ void CGLRenderer::DrawIndexedInstanced(
 		return;
 	}
 
-	int32 instanceBufferIndex = m_BufferResources.Find(hInstanceBuffer);
+	int32 instanceBufferIndex = (m_BufferResources.IsHandleValid(hInstanceBuffer) ? m_BufferResources.GetIndexFromHandle(hInstanceBuffer) : m_BufferResources.InvalidIndex());
 	if (instanceBufferIndex == m_BufferResources.InvalidIndex())
 	{
 		Warning(
@@ -2904,8 +2910,9 @@ void CGLRenderer::DrawIndexedInstances(
 		return;
 	}
 
-	int32 indexBufferIndex = m_BufferResources.Find(
-		m_PipelineState.m_hIndexBuffer);
+	int32 indexBufferIndex = (m_BufferResources.IsHandleValid(
+		m_PipelineState.m_hIndexBuffer) ? m_BufferResources.GetIndexFromHandle(
+		m_PipelineState.m_hIndexBuffer) : m_BufferResources.InvalidIndex());
 	if (indexBufferIndex == m_BufferResources.InvalidIndex())
 	{
 		Warning(
@@ -2915,7 +2922,7 @@ void CGLRenderer::DrawIndexedInstances(
 		return;
 	}
 
-	int32 instanceBufferIndex = m_BufferResources.Find(hInstanceBuffer);
+	int32 instanceBufferIndex = (m_BufferResources.IsHandleValid(hInstanceBuffer) ? m_BufferResources.GetIndexFromHandle(hInstanceBuffer) : m_BufferResources.InvalidIndex());
 	if (instanceBufferIndex == m_BufferResources.InvalidIndex())
 	{
 		Warning(
@@ -3034,8 +3041,9 @@ void CGLRenderer::BindVertexAttributes(
 		return;
 	}
 
-	int32 vertexBufferIndex = m_BufferResources.Find(
-		m_PipelineState.m_hVertexBuffer);
+	int32 vertexBufferIndex = (m_BufferResources.IsHandleValid(
+		m_PipelineState.m_hVertexBuffer) ? m_BufferResources.GetIndexFromHandle(
+		m_PipelineState.m_hVertexBuffer) : m_BufferResources.InvalidIndex());
 	if (vertexBufferIndex == m_BufferResources.InvalidIndex())
 	{
 		Warning(
@@ -3045,8 +3053,9 @@ void CGLRenderer::BindVertexAttributes(
 		return;
 	}
 
-	int32 programIndex = m_ProgramResources.Find(
-		m_PipelineState.m_hShaderProgram);
+	int32 programIndex = (m_ProgramResources.IsHandleValid(
+		m_PipelineState.m_hShaderProgram) ? m_ProgramResources.GetIndexFromHandle(
+		m_PipelineState.m_hShaderProgram) : m_ProgramResources.InvalidIndex());
 	if (programIndex == m_ProgramResources.InvalidIndex())
 	{
 		Warning(
@@ -3174,8 +3183,9 @@ void CGLRenderer::BindVertexAttributes(
 
 void CGLRenderer::FlushProgramState()
 {
-	int32 programIndex = m_ProgramResources.Find(
-		m_PipelineState.m_hShaderProgram);
+	int32 programIndex = (m_ProgramResources.IsHandleValid(
+		m_PipelineState.m_hShaderProgram) ? m_ProgramResources.GetIndexFromHandle(
+		m_PipelineState.m_hShaderProgram) : m_ProgramResources.InvalidIndex());
 	if (programIndex == m_ProgramResources.InvalidIndex())
 	{
 		Warning(

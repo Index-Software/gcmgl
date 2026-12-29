@@ -143,27 +143,25 @@ static void FrustumCullThread(void* pArg)
 void CGCMBatchRenderer::TransformPendingBatch(
 	const PendingDrawState_t& pendingDrawState)
 {
-	const int32 vertexBufferIndex = m_BufferResources.Find(
+	const BufferResource_t* pVertexBuffer = m_BufferResources.GetHandle(
 		pendingDrawState.m_hVertexBuffer);
-	if (vertexBufferIndex == m_BufferResources.InvalidIndex())
+	if (!pVertexBuffer)
 	{
 		return;
 	}
 
-	char* pDstVertexData = static_cast<char*>(
-		m_BufferResources.Element(vertexBufferIndex).m_pPtr);
+	char* pDstVertexData = static_cast<char*>(pVertexBuffer->m_pPtr);
 	uint32* pDstIndexData = GCMGL_NULL;
 
 	if (pendingDrawState.m_IsIndexed)
 	{
-		const int32 indexBufferIndex = m_BufferResources.Find(
+		const BufferResource_t* pIndexBuffer = m_BufferResources.GetHandle(
 			pendingDrawState.m_hIndexBuffer);
-		if (indexBufferIndex == m_BufferResources.InvalidIndex())
+		if (!pIndexBuffer)
 		{
 			return;
 		}
-		pDstIndexData = static_cast<uint32*>(
-			m_BufferResources.Element(indexBufferIndex).m_pPtr);
+		pDstIndexData = static_cast<uint32*>(pIndexBuffer->m_pPtr);
 	}
 
 	for (uint32 i = 0; i < pendingDrawState.m_ChunkSize; i++)
@@ -601,17 +599,16 @@ void CGCMBatchRenderer::DrawBatchedChunk(
 	uint32 startVertex)
 {
 	const CVertexLayout* pVertexLayout = m_PipelineState.m_pVertexLayout;
+	const BufferResource_t* pVertexBuffer = m_BufferResources.GetHandle(
+		m_PipelineState.m_hVertexBuffer);
+	if (!pVertexBuffer) return;
+
 	const char* pSrcVertexData = reinterpret_cast<const char*>(
-		m_BufferResources.Element(
-			m_BufferResources.Find(
-				m_PipelineState.m_hVertexBuffer)).m_pPtr) +
+		pVertexBuffer->m_pPtr) +
 		(uint64(startVertex) * pVertexLayout->GetStride());
 	uint32 vertexStride = pVertexLayout->GetStride();
 	uint32 totalVertices = vertexCount * chunkSize;
 	uint32 alignedVertexSize = ((totalVertices * vertexStride) + 127) & ~127;
-	int32 vertexBufferIndex = m_BufferResources.Find(
-		m_PipelineState.m_hVertexBuffer);
-	if (vertexBufferIndex == m_BufferResources.InvalidIndex()) return;
 
 	WaitPendingFrames();
 
@@ -636,10 +633,6 @@ void CGCMBatchRenderer::DrawBatchedChunk(
 		}
 
 		stagingVertexBuffer.m_Size = alignedVertexSize;
-		if (!stagingVertexBuffer.m_hBuffer)
-		{
-			stagingVertexBuffer.m_hBuffer = m_NextHandle++;
-		}
 	}
 
 	char* pDstVertexData = reinterpret_cast<char*>(stagingVertexBuffer.m_pPtr);
@@ -793,9 +786,17 @@ void CGCMBatchRenderer::DrawBatchedChunk(
 		stagingVertexBuffer.m_Alloc.m_Offset,
 		alignedVertexSize
 	};
-	m_BufferResources.Insert(
-		stagingVertexBuffer.m_hBuffer,
-		stagingVertexBufferResource);
+	BufferResource_t* pStagingVertexResource = m_BufferResources.GetHandle(
+		stagingVertexBuffer.m_hBuffer);
+	if (pStagingVertexResource)
+	{
+		*pStagingVertexResource = stagingVertexBufferResource;
+	}
+	else
+	{
+		stagingVertexBuffer.m_hBuffer = m_BufferResources.AddHandle(
+			stagingVertexBufferResource);
+	}
 
 #ifdef PS3_SPU_ENABLED
 	m_PendingDrawState.m_PipelineState = m_PipelineState;
@@ -893,14 +894,27 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 	int32 baseVertex)
 {
 	const CVertexLayout* pVertexLayout = m_PipelineState.m_pVertexLayout;
+	const BufferResource_t* pVertexBuffer = m_BufferResources.GetHandle(
+		m_PipelineState.m_hVertexBuffer);
+	const BufferResource_t* pIndexBuffer = m_BufferResources.GetHandle(
+		m_PipelineState.m_hIndexBuffer);
+	if (!pVertexBuffer || !pIndexBuffer)
+	{
+		return;
+	}
+
+	if (pIndexBuffer->m_IndexFormat != IndexFormat_t::UInt32)
+	{
+		Warning("[CGCMBatchRenderer] Batched draws need 32 bit indices\n");
+
+		return;
+	}
+
 	const char* pSrcVertexData = reinterpret_cast<const char*>(
-		m_BufferResources.Element(
-			m_BufferResources.Find(m_PipelineState.m_hVertexBuffer)).m_pPtr) +
+		pVertexBuffer->m_pPtr) +
 		int64(baseVertex) * int32(pVertexLayout->GetStride());
 	const uint32* pSrcIndices = reinterpret_cast<const uint32*>(
-		reinterpret_cast<const char*>(
-			m_BufferResources.Element(
-				m_BufferResources.Find(m_PipelineState.m_hIndexBuffer)).m_pPtr) +
+		reinterpret_cast<const char*>(pIndexBuffer->m_pPtr) +
 		m_PipelineState.m_IndexOffset +
 		uint64(startIndex) * sizeof(uint32));
 	uint32 vertexStride = pVertexLayout->GetStride();
@@ -909,24 +923,6 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 	uint32 alignedVertexSize = ((totalVertices * vertexStride) + 127) & ~127;
 	uint32 alignedIndexSize =
 		((totalIndices * uint32(sizeof(uint32))) + 127) & ~127;
-	int32 vertexBufferIndex =
-		m_BufferResources.Find(m_PipelineState.m_hVertexBuffer);
-	int32 indexBufferIndex =
-		m_BufferResources.Find(m_PipelineState.m_hIndexBuffer);
-
-	if (vertexBufferIndex == m_BufferResources.InvalidIndex() ||
-		indexBufferIndex == m_BufferResources.InvalidIndex())
-	{
-		return;
-	}
-
-	if (m_BufferResources.Element(indexBufferIndex).m_IndexFormat !=
-		IndexFormat_t::UInt32)
-	{
-		Warning("[CGCMBatchRenderer] Batched draws need 32 bit indices\n");
-
-		return;
-	}
 
 	WaitPendingFrames();
 
@@ -951,10 +947,6 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 		}
 
 		stagingVertexBuffer.m_Size = alignedVertexSize;
-		if (!stagingVertexBuffer.m_hBuffer)
-		{
-			stagingVertexBuffer.m_hBuffer = m_NextHandle++;
-		}
 	}
 
 	char* pDstVertexData = reinterpret_cast<char*>(stagingVertexBuffer.m_pPtr);
@@ -978,10 +970,6 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 		}
 
 		stagingIndexBuffer.m_Size = alignedIndexSize;
-		if (!stagingIndexBuffer.m_hBuffer)
-		{
-			stagingIndexBuffer.m_hBuffer = m_NextHandle++;
-		}
 	}
 
 	uint32* pDstIndexData = reinterpret_cast<uint32*>(
@@ -1147,9 +1135,17 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 		stagingVertexBuffer.m_Alloc.m_Offset,
 		alignedVertexSize
 	};
-	m_BufferResources.Insert(
-		stagingVertexBuffer.m_hBuffer,
-		stagingVertexBufferResource);
+	BufferResource_t* pStagingVertexResource = m_BufferResources.GetHandle(
+		stagingVertexBuffer.m_hBuffer);
+	if (pStagingVertexResource)
+	{
+		*pStagingVertexResource = stagingVertexBufferResource;
+	}
+	else
+	{
+		stagingVertexBuffer.m_hBuffer = m_BufferResources.AddHandle(
+			stagingVertexBufferResource);
+	}
 
 	const BufferResource_t stagingIndexBufferResource = {
 		stagingIndexBuffer.m_pPtr,
@@ -1158,9 +1154,17 @@ void CGCMBatchRenderer::DrawIndexedBatchedChunk(
 		RSXAllocation_t(),
 		IndexFormat_t::UInt32
 	};
-	m_BufferResources.Insert(
-		stagingIndexBuffer.m_hBuffer,
-		stagingIndexBufferResource);
+	BufferResource_t* pStagingIndexResource = m_BufferResources.GetHandle(
+		stagingIndexBuffer.m_hBuffer);
+	if (pStagingIndexResource)
+	{
+		*pStagingIndexResource = stagingIndexBufferResource;
+	}
+	else
+	{
+		stagingIndexBuffer.m_hBuffer = m_BufferResources.AddHandle(
+			stagingIndexBufferResource);
+	}
 
 #ifdef PS3_SPU_ENABLED
 	m_PendingDrawState.m_PipelineState = m_PipelineState;

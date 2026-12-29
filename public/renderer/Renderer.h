@@ -20,6 +20,7 @@
 #include "mathsfury/Maths.h"
 #include "utils/UtlVector.h"
 #include "utils/UtlMap.h"
+#include "utils/UtlHandleTable.h"
 #include "utils/FixedString.h"
 #include "renderer/RendererTypes.h"
 
@@ -316,10 +317,7 @@ protected:
 		uint32 offset) = 0;
 	virtual void FlushProgramState() = 0;
 
-	uint32 AllocHandle()
-	{
-		return m_NextHandle++;
-	}
+	void InvalidateProgramUniformLayouts(ShaderProgramHandle hProgram);
 
 	static uint32 GetIndexSize(IndexFormat_t::Enum format)
 	{
@@ -349,13 +347,19 @@ protected:
 		uint32 dataSize,
 		const char* pTag);
 
+	struct UniformLayoutCacheEntry_t
+	{
+		ShaderProgramHandle m_hProgram;
+		uint32 m_Binding;
+		UniformBlockLayoutHandle m_hLayout;
+	};
+
 	PipelineState_t m_PipelineState;
 	CUtlMap<CFixedString, ShaderProgramHandle> m_ShaderCache;
-	CUtlMap<UniformBlockLayoutHandle, UniformBlockLayout_t> m_UniformBlockLayouts;
-	CUtlMap<ShaderProgramHandle, CUtlMap<uint32, UniformBlockLayoutHandle> >
-		m_UniformLayoutCache;
+	CUtlHandleTable<UniformBlockLayout_t, UniformBlockLayoutHandle>
+		m_UniformBlockLayouts;
+	CUtlVector<UniformLayoutCacheEntry_t> m_UniformLayoutCache;
 	StateDirtyFlags_t::Enum m_StateDirtyFlags;
-	uint32 m_NextHandle;
 	RendererStats_t m_Stats;
 };
 

@@ -231,17 +231,25 @@ protected:
 		BufferHandle m_hBuffer;
 	};
 
+	struct BoundUniform_t
+	{
+		BufferHandle m_hBuffer;
+		uint32 m_Slot;
+		ShaderStage_t m_Stage;
+	};
+
 	struct ProgramResource_t
 	{
 		uint32 m_hID;
 		CUtlMap<CFixedString, int32> m_AttributeLocations;
 		CUtlMap<CFixedString, int32> m_UniformBindingMap;
 		CUtlMap<uint32, int32> m_UniformBlockIndices;
+		CUtlMap<uint32, BoundUniform_t> m_UniformBuffers;
 	};
 
 	StagingBuffer_t m_StagingVertexBuffer[2];
 	StagingBuffer_t m_StagingIndexBuffer[2];
-	CUtlMap<BufferHandle, BufferResource_t, 1024> m_BufferResources;
+	CUtlHandleTable<BufferResource_t, BufferHandle> m_BufferResources;
 	int32 m_StagingIndex;
 private:
 	struct TextureResource_t
@@ -268,13 +276,6 @@ private:
 		bool m_IsCubemap;
 	};
 
-	struct BoundUniform_t
-	{
-		BufferHandle m_hBuffer;
-		uint32 m_Slot;
-		ShaderStage_t m_Stage;
-	};
-
 	void UnbindOverlappingUniforms(
 		CUtlMap<uint32, BoundUniform_t>& boundUniforms,
 		const UniformBlockLayout_t& layout);
@@ -292,11 +293,10 @@ private:
 	float32 m_ViewportScale[4];
 	float32 m_ViewportOffset[4];
 
-	CUtlMap<ShaderProgramHandle, CUtlMap<uint32, BoundUniform_t> >
-		m_ProgramUniformBuffers;
-	CUtlMap<ShaderProgramHandle, ProgramResource_t> m_ProgramResources;
-	CUtlMap<TextureHandle, TextureResource_t, 1024> m_TextureResources;
-	CUtlMap<RenderTargetHandle, RenderTargetResource_t> m_RenderTargetResources;
+	CUtlHandleTable<ProgramResource_t, ShaderProgramHandle> m_ProgramResources;
+	CUtlHandleTable<TextureResource_t, TextureHandle> m_TextureResources;
+	CUtlHandleTable<RenderTargetResource_t, RenderTargetHandle>
+		m_RenderTargetResources;
 	CUtlVector<DrawIndexedInstancesCommand_t> m_IndirectCommands;
 	GLFWwindow* m_pWindow;
 	bool m_IsVSync;
