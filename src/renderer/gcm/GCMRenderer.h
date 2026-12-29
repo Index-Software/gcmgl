@@ -281,14 +281,8 @@ protected:
 	StagingBuffer_t m_StagingIndexBuffer[2];
 	CUtlHandleTable<BufferResource_t, BufferHandle> m_BufferResources;
 
-	static const uint32 s_StaticHeapSize = 96 * 1024 * 1024;
-	static const uint32 s_DynamicHeapSize = 16 * 1024 * 1024;
 	CRSXHeap m_StaticHeap;
 	CRSXHeap m_DynamicHeap;
-
-	static const uint32 s_MaxInstancesPerDraw = 1024;
-	static const uint32 s_MaxReplicatedIndexBytes = 2 * 1024 * 1024;
-	static const uint32 s_MaxTotalReplicatedIndexBytes =
 
 	struct ReplicatedIndexCacheKey_t
 	{
@@ -374,10 +368,6 @@ protected:
 
 	GCMPostProcessState_t m_PostProcessState;
 private:
-	static const uint32 s_MaxFrameLatency = 2;
-	static const uint32 s_FlipLabelIndex = 254;
-	static const uint32 s_MaxMSAASampleCount = 2;
-	static const uint8 s_MultisampleDepthTileIndex = 1;
 
 	struct PendingReadbackFree_t
 	{

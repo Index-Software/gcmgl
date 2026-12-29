@@ -200,7 +200,6 @@ bool CGLRenderer::Init(const RendererDesc_t& rendererDesc)
 	m_IsIndirectDrawSupported = GLAD_GL_ARB_draw_indirect &&
 		GLAD_GL_ARB_multi_draw_indirect && GLAD_GL_ARB_base_instance;
 
-	// Anisotropy is an extension before GL 4.6, the query fails without it
 	glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &m_MaxAnisoLevel);
 	if (glGetError() != GL_NO_ERROR || m_MaxAnisoLevel < 1.0f)
 	{
@@ -210,6 +209,12 @@ bool CGLRenderer::Init(const RendererDesc_t& rendererDesc)
 	GLint maxSamples = 1;
 	glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
 	m_MaxMSAASampleCount = maxSamples > 1 ? uint32(maxSamples) : 1;
+
+	if (GLAD_GL_NV_alpha_to_coverage_dither_control)
+	{
+		glAlphaToCoverageDitherControlNV(
+			GL_ALPHA_TO_COVERAGE_DITHER_DISABLE_NV);
+	}
 
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
@@ -1791,6 +1796,11 @@ void CGLRenderer::UpdateBuffer(
 	}
 
 	void* pDst = reinterpret_cast<uint8*>(bufferResource.m_pPtr) + offset;
+	if (bufferResource.m_Target == GL_UNIFORM_BUFFER && size != 0 &&
+		memcmp(pDst, pData, static_cast<size_t>(size)) == 0)
+	{
+		return;
+	}
 	memcpy(pDst, pData, static_cast<size_t>(size));
 
 	if (bufferResource.m_hID && bufferResource.m_Target != GL_UNIFORM_BUFFER)
@@ -3046,7 +3056,7 @@ void CGLRenderer::ApplyVertexConstants(ShaderProgramHandle hProgram)
 			glBufferSubData(
 				GL_UNIFORM_BUFFER,
 				0,
-				static_cast<GLsizeiptr>(uniformLayout.m_Size),
+				static_cast<GLsizeiptr>(bufferResource.m_Size),
 				bufferResource.m_pPtr);
 			bufferResource.m_IsDirty = false;
 		}
@@ -3125,7 +3135,7 @@ void CGLRenderer::ApplyFragmentConstants(ShaderProgramHandle hProgram)
 			glBufferSubData(
 				GL_UNIFORM_BUFFER,
 				0,
-				static_cast<GLsizeiptr>(uniformLayout.m_Size),
+				static_cast<GLsizeiptr>(bufferResource.m_Size),
 				bufferResource.m_pPtr);
 			bufferResource.m_IsDirty = false;
 		}
@@ -3458,6 +3468,9 @@ uint32 CGLRenderer::GetVertexSemanticAttributeIndex(
 		case VertexSemantic_t::TexCoord2: return 5;
 		case VertexSemantic_t::TexCoord3: return 6;
 		case VertexSemantic_t::TexCoord4: return 7;
+		case VertexSemantic_t::TexCoord5: return 8;
+		case VertexSemantic_t::TexCoord6: return 9;
+		case VertexSemantic_t::TexCoord7: return 10;
 		default: return 0xFFFFFFFFu;
 	}
 }

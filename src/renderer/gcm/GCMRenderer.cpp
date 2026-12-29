@@ -30,15 +30,24 @@
 #include "spu/SPUBatchTransformManager.h"
 #endif // PS3_SPU_ENABLED
 
+static const uint32 s_MaxFrameLatency = 2;
 static const uint32 s_ReadbackLabelIndex = 252;
+static const uint32 s_FlipLabelIndex = 254;
 static const uint32 s_SRGBWriteLabelIndex = 253;
-static const uint8 s_SRGBWriteTextureSlot = 6;
-static const uint32 s_ReadbackHeapSize = 4 * 1024 * 1024;
-static const uint32 s_MaxTransferLines = 2047;
-static const uint8 s_VertexDataTypeS16Norm = 1;
-static const uint8 s_VertexDataTypeF16 = 3;
+static const uint32 s_StaticHeapSize = 96 * 1024 * 1024;
+static const uint32 s_DynamicHeapSize = 16 * 1024 * 1024;
 static const uint32 s_VertexAttributeCount = 16;
 static const uint32 s_AllVertexAttributeSlots = (1u << s_VertexAttributeCount) - 1;
+static const uint8 s_SRGBWriteTextureSlot = 6;
+static const uint32 s_MaxMSAASampleCount = 2;
+static const uint32 s_ReadbackHeapSize = 4 * 1024 * 1024;
+static const uint32 s_MaxTransferLines = 2047;
+static const uint32 s_MaxInstancesPerDraw = 1024;
+static const uint32 s_MaxReplicatedIndexBytes = 2 * 1024 * 1024;
+static const uint32 s_MaxTotalReplicatedIndexBytes = 24 * 1024 * 1024;
+static const uint8 s_VertexDataTypeS16Norm = 1;
+static const uint8 s_VertexDataTypeF16 = 3;
+static const uint8 s_MultisampleDepthTileIndex = 1;
 
 static uint32 GetSwizzledTexelIndex(uint32 x, uint32 y, uint32 log2Size)
 {
@@ -613,7 +622,6 @@ void CGCMRenderer::EndFrame()
 		m_PostProcessState.m_pQuadVertices &&
 		m_PostProcessState.m_pFragmentProgramBuffer)
 	{
-		// The offscreen buffer is the third buffer, the screen is needed here
 		waitPendingFlip();
 		CGCMPostProcessingRenderer::End(m_PostProcessState, m_Stats);
 	}

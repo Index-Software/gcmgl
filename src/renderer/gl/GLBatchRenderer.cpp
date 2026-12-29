@@ -13,6 +13,11 @@
 #include <string.h>
 #include <pthread.h>
 
+static const float32 s_ChunkCullRadius = 20000.0f;
+static const float32 s_ChunkCullRadiusSq =
+	s_ChunkCullRadius * s_ChunkCullRadius;
+static const uint32 s_CullThreadCount = 2;
+
 #ifdef SIMD_ENABLED
 #include "simde/x86/sse2.h"
 
@@ -194,9 +199,6 @@ void CGLBatchRenderer::FrustumCullBatch(
 
 		if (batch.m_pCameraPos)
 		{
-			static const float32 s_ChunkCullRadius = 20000.0f;
-			static const float32 s_ChunkCullRadiusSq =
-				s_ChunkCullRadius * s_ChunkCullRadius;
 			const CVector3 chunkOffset = batchChunk.m_Center - *batch.m_pCameraPos;
 			if (chunkOffset.LengthSq() > s_ChunkCullRadiusSq)
 			{
@@ -231,13 +233,12 @@ void CGLBatchRenderer::FrustumCullBatch(
 #ifdef THREADING_ENABLED
 		if (batchChunkTransformCount > 1)
 		{
-			static const uint32 numThreads = 2;
-			CUtlVector<BatchChunkTransform_t> threadOutput[numThreads];
-			CullThreadData_t cullThreadData[numThreads];
+			CUtlVector<BatchChunkTransform_t> threadOutput[s_CullThreadCount];
+			CullThreadData_t cullThreadData[s_CullThreadCount];
 			const uint32 halfCount = uint32(batchChunkTransformCount) / 2;
-			pthread_t threads[numThreads];
+			pthread_t threads[s_CullThreadCount];
 
-			for (uint32 j = 0; j < numThreads; j++)
+			for (uint32 j = 0; j < s_CullThreadCount; j++)
 			{
 				cullThreadData[j].m_pSrcTransforms =
 					batchChunk.m_BatchChunkTransforms.Base();
@@ -265,12 +266,12 @@ void CGLBatchRenderer::FrustumCullBatch(
 				}
 			}
 
-			for (uint32 j = 0; j < numThreads; j++)
+			for (uint32 j = 0; j < s_CullThreadCount; j++)
 			{
 				pthread_join(threads[j], GCMGL_NULL);
 			}
 
-			for (uint32 j = 0; j < numThreads; j++)
+			for (uint32 j = 0; j < s_CullThreadCount; j++)
 			{
 				for (int32 resultIndex = 0;
 					resultIndex < threadOutput[j].Count();

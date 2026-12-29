@@ -10,12 +10,16 @@
 #include "mathsfury/Maths.h"
 #include <string.h>
 
+static const float32 s_IntervalStep = 500.0f;
+static const float32 s_ChunkCullRadius = 20000.0f;
+static const float32 s_ChunkCullRadiusSq =
+	s_ChunkCullRadius * s_ChunkCullRadius;
+static const int32 s_DrawChunkSize = 8 * 1024 * 1024; // 8 MB
+
 bool CBatchRenderer::ShouldUpdateChunk(
 	float32 distanceToCamera,
 	uint64 frameCount)
 {
-	// Update less frequently the further the chunk is from the camera.
-	static const float32 s_IntervalStep = 500.0f;
 	const int32 updateInterval = CMaths::Max(
 		1,
 		int32(distanceToCamera / s_IntervalStep));
@@ -37,9 +41,6 @@ void CBatchRenderer::FrustumCullBatch(
 
 		if (batch.m_pCameraPos)
 		{
-			static const float32 s_ChunkCullRadius = 20000.0f;
-			static const float32 s_ChunkCullRadiusSq =
-				s_ChunkCullRadius * s_ChunkCullRadius;
 			const CVector3 chunkOffset = batchChunk.m_Center - *batch.m_pCameraPos;
 			if (chunkOffset.LengthSq() > s_ChunkCullRadiusSq)
 			{
@@ -124,8 +125,6 @@ void CBatchRenderer::CullChunk(
 		}
 	}
 }
-
-static const int32 s_DrawChunkSize = 8 * 1024 * 1024; // 8 MB
 
 void CBatchRenderer::DrawBatched(
 	uint32 vertexCount,

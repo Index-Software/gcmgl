@@ -29,6 +29,11 @@
 #include "spu/SPUBatchTransformManager.h"
 #endif // PS3_SPU_ENABLED
 
+static const float32 s_ChunkCullRadius = 20000.0f;
+static const float32 s_ChunkCullRadiusSq =
+	s_ChunkCullRadius * s_ChunkCullRadius;
+static const uint32 s_CullThreadCount = 2;
+
 CGCMBatchRenderer::CGCMBatchRenderer()
 #ifdef PS3_SPU_ENABLED
 	:
@@ -382,9 +387,6 @@ void CGCMBatchRenderer::FrustumCullBatch(
 
 		if (batch.m_pCameraPos)
 		{
-			static const float32 s_ChunkCullRadius = 20000.0f;
-			static const float32 s_ChunkCullRadiusSq =
-				s_ChunkCullRadius * s_ChunkCullRadius;
 			const CVector3 chunkOffset = batchChunk.m_Center - *batch.m_pCameraPos;
 			if (chunkOffset.LengthSq() > s_ChunkCullRadiusSq)
 			{
@@ -419,11 +421,10 @@ void CGCMBatchRenderer::FrustumCullBatch(
 #if defined(THREADING_ENABLED) && defined(GCMGL_THREADING_FRUSTUM_CULL_ENABLED)
 		if (batchChunkTransformCount > 1)
 		{
-			static const uint32 numThreads = 2;
-			CUtlVector<BatchChunkTransform_t> threadOutput[numThreads];
-			CullThreadData_t cullThreadData[numThreads];
+			CUtlVector<BatchChunkTransform_t> threadOutput[s_CullThreadCount];
+			CullThreadData_t cullThreadData[s_CullThreadCount];
 			const uint32 halfCount = uint32(batchChunkTransformCount) / 2;
-			sys_ppu_thread_t threadIDs[numThreads];
+			sys_ppu_thread_t threadIDs[s_CullThreadCount];
 
 #if defined(SIMD_ENABLED) && defined(GCMGL_SIMD_FRUSTUM_CULL_ENABLED)
 			void (*cullThreadEntry)(void*) = FrustumCullThreadVMX;
@@ -431,7 +432,7 @@ void CGCMBatchRenderer::FrustumCullBatch(
 			void (*cullThreadEntry)(void*) = FrustumCullThread;
 #endif // !SIMD_ENABLED || !GCMGL_SIMD_FRUSTUM_CULL_ENABLED
 
-			for (uint32 j = 0; j < numThreads; j++)
+			for (uint32 j = 0; j < s_CullThreadCount; j++)
 			{
 				cullThreadData[j].m_pSrcTransforms =
 					batchChunk.m_BatchChunkTransforms.Base();
@@ -458,7 +459,7 @@ void CGCMBatchRenderer::FrustumCullBatch(
 				}
 			}
 
-			for (uint32 j = 0; j < numThreads; j++)
+			for (uint32 j = 0; j < s_CullThreadCount; j++)
 			{
 				uint64 exitCode;
 				sysThreadJoin(
@@ -466,7 +467,7 @@ void CGCMBatchRenderer::FrustumCullBatch(
 					reinterpret_cast<u64*>(&exitCode));
 			}
 
-			for (uint32 j = 0; j < numThreads; j++)
+			for (uint32 j = 0; j < s_CullThreadCount; j++)
 			{
 				for (int32 k = 0; k < threadOutput[j].Count(); k++)
 				{
