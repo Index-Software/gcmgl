@@ -2472,6 +2472,10 @@ void CGLRenderer::SetBlendState(const BlendState_t& state)
 		{
 			glBlendFunc(GL_ONE, GL_ONE);
 		}
+		else if (state.m_IsPremultiplied)
+		{
+			glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		}
 		else
 		{
 			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

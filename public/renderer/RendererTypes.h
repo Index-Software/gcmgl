@@ -238,6 +238,7 @@ struct BlendState_t
 {
 	bool m_IsEnabled = false;
 	bool m_IsAdditive = false;
+	bool m_IsPremultiplied = false;
 };
 
 struct DepthStencilState_t

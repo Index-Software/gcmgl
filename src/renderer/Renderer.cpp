@@ -100,7 +100,10 @@ bool PipelineState_t::operator==(const PipelineState_t& other) const
 			other.m_DepthStencilState.m_IsDepthTest &&
 		m_DepthStencilState.m_IsDepthWrite ==
 			other.m_DepthStencilState.m_IsDepthWrite &&
-		m_BlendState.m_IsEnabled == other.m_BlendState.m_IsEnabled;
+		m_BlendState.m_IsEnabled == other.m_BlendState.m_IsEnabled &&
+		m_BlendState.m_IsAdditive == other.m_BlendState.m_IsAdditive &&
+		m_BlendState.m_IsPremultiplied ==
+			other.m_BlendState.m_IsPremultiplied;
 }
 
 BufferHandle CRenderer::CreateStagingBuffer(uint64 size)
@@ -268,7 +271,10 @@ void CRenderer::SetPipelineState(const PipelineState_t& state)
 		m_StateDirtyFlags = m_StateDirtyFlags | StateDirtyFlags_t::DepthStencilState;
 	}
 
-	if (m_PipelineState.m_BlendState.m_IsEnabled != state.m_BlendState.m_IsEnabled)
+	const BlendState_t& blend = m_PipelineState.m_BlendState;
+	if (blend.m_IsEnabled != state.m_BlendState.m_IsEnabled ||
+		blend.m_IsAdditive != state.m_BlendState.m_IsAdditive ||
+		blend.m_IsPremultiplied != state.m_BlendState.m_IsPremultiplied)
 	{
 		m_StateDirtyFlags = m_StateDirtyFlags | StateDirtyFlags_t::BlendState;
 	}

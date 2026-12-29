@@ -2638,6 +2638,15 @@ void CGCMRenderer::SetBlendState(const BlendState_t& state)
 				GCM_ONE,
 				GCM_ZERO);
 		}
+		else if (state.m_IsPremultiplied)
+		{
+			rsxSetBlendFunc(
+				context,
+				GCM_ONE,
+				GCM_ONE_MINUS_SRC_ALPHA,
+				GCM_ONE,
+				GCM_ZERO);
+		}
 		else
 		{
 			rsxSetBlendFunc(
