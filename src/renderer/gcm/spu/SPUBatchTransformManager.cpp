@@ -23,6 +23,13 @@ extern "C"
 	extern uint8_t _binary_SPUBatchTransformJob_elf_size[];
 }
 
+static uint64 s_TransformTicks[2] = {};
+
+extern "C" uint64 GetSPUTransformTicks(uint32 index)
+{
+	return index < 2 ? s_TransformTicks[index] : 0;
+}
+
 CSPUBatchTransformManager::CSPUBatchTransformManager()
 {
 	for (uint32 i = 0; i < s_BatchTransformSPUCount; i++)
@@ -434,6 +441,10 @@ SPUResult_t::Enum CSPUBatchTransformManager::WaitBatch()
 				SPU_BATCH_STATUS_ERROR)
 			{
 				hasError = true;
+			}
+			else if (i < 2)
+			{
+				s_TransformTicks[i] += uint32(event.data_3);
 			}
 		}
 

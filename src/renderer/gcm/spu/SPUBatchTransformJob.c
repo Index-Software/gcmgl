@@ -574,6 +574,7 @@ int main(uint64 jobEffAddr, uint64 arg1, uint64 arg2, uint64 arg3)
 	while (true)
 	{
 		spu_read_signal1();
+		const uint32 startTicks = spu_read_decrementer();
 
 		mfc_get(
 			&s_Job,
@@ -633,7 +634,8 @@ int main(uint64 jobEffAddr, uint64 arg1, uint64 arg2, uint64 arg3)
 
 		waitForTag(1u << JOB_TAG);
 
-		spu_thread_send_event(0, s_Job.m_Status, 0);
+		const uint32 ticks = startTicks - spu_read_decrementer();
+		spu_thread_send_event(0, s_Job.m_Status, ticks);
 	}
 
 	return 0;
