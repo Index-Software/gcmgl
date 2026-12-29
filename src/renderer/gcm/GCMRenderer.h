@@ -85,6 +85,11 @@ public:
 	virtual void EndIntermediateTarget() GCMGL_OVERRIDE;
 	virtual TextureHandle GetIntermediateColorTexture() const GCMGL_OVERRIDE;
 	virtual void BlitIntermediateTarget() GCMGL_OVERRIDE;
+	virtual bool CopyIntermediateTarget() GCMGL_OVERRIDE;
+	virtual TextureHandle GetIntermediateCopyColorTexture() const
+		GCMGL_OVERRIDE;
+	virtual TextureHandle GetIntermediateCopyDepthTexture() const
+		GCMGL_OVERRIDE;
 
 	virtual void SetMSAASampleCount(uint32 sampleCount) GCMGL_OVERRIDE;
 	virtual uint32 GetMSAASampleCount() const GCMGL_OVERRIDE;

@@ -90,6 +90,9 @@ public:
 	virtual void EndIntermediateTarget() = 0;
 	virtual TextureHandle GetIntermediateColorTexture() const = 0;
 	virtual void BlitIntermediateTarget() = 0;
+	virtual bool CopyIntermediateTarget() = 0;
+	virtual TextureHandle GetIntermediateCopyColorTexture() const = 0;
+	virtual TextureHandle GetIntermediateCopyDepthTexture() const = 0;
 
 	// MSAA
 	virtual void SetMSAASampleCount(uint32 sampleCount) = 0;

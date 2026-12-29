@@ -1365,6 +1365,21 @@ TextureHandle CGCMRenderer::GetIntermediateColorTexture() const
 	return GetRenderTargetColorTexture(m_hIntermediateTarget);
 }
 
+bool CGCMRenderer::CopyIntermediateTarget()
+{
+	return false;
+}
+
+TextureHandle CGCMRenderer::GetIntermediateCopyColorTexture() const
+{
+	return 0;
+}
+
+TextureHandle CGCMRenderer::GetIntermediateCopyDepthTexture() const
+{
+	return 0;
+}
+
 void CGCMRenderer::BlitIntermediateTarget()
 {
 	const TextureHandle hColor = GetIntermediateColorTexture();
